@@ -198,6 +198,14 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
             }
         }
 
+        // a drive is nearly full
+        if s.alert.is_none() && !full && chatty && s.sys_on && s.msg_left == 0 && s.eye_left == 0 && !hush && !(s.focus && s.pomo_running) {
+            if let Some(words) = disks::due() {
+                body::react(&mut s, Clip::Sad);
+                say_text(&mut s, &words, 24);
+            }
+        }
+
         // day and night, the seasons, and the days worth a party
         let hour = (now / 60).rem_euclid(24) as u32;
         s.look = seasons::look(s.seasons_on, dkey, hour, s.south, s.birthday, s.born);

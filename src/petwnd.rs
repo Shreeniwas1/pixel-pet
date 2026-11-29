@@ -729,7 +729,10 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
                 1 => s.show_up = !s.show_up,
                 2 => s.bits = !s.bits,
                 3 => s.care_on = !s.care_on,
-                4 => s.sys_on = !s.sys_on,
+                4 => {
+                    s.sys_on = !s.sys_on;
+                    disks::ON.store(s.sys_on, Relaxed);
+                }
                 5 => s.dnd_on = !s.dnd_on,
                 39 => s.seasons_on = !s.seasons_on,
                 40 => s.south = !s.south,
