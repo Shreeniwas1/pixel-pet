@@ -136,6 +136,8 @@ pub(crate) unsafe fn other() -> Option<HWND> {
 }
 
 const SHIFT: isize = 1 << 20; // a property of 0 would mean "none"
+/// The first pet is reading through a focus round.
+const READS: &str = "PixelPetReads";
 
 /// Tell whoever asks where this pet stands.
 pub(crate) unsafe fn publish(hwnd: HWND, feet: (f32, f32)) {
@@ -169,8 +171,11 @@ pub(crate) unsafe fn tend(hwnd: HWND) {
         match other() {
             Some(w) => {
                 ALONE.store(0, Relaxed);
-                // when the first one is put away, so is the second
-                ST.lock().unwrap().hidden = IsWindowVisible(w) == 0;
+                // when the first one is put away, so is the second; when it reads, so does this one
+                let reads = GetPropW(w, wide(READS).as_ptr()) as isize == 1;
+                let mut s = ST.lock().unwrap();
+                s.hidden = IsWindowVisible(w) == 0;
+                s.read_along = reads;
             }
             None if ALONE.fetch_add(1, Relaxed) > 5 => {
                 DestroyWindow(hwnd);
@@ -179,6 +184,9 @@ pub(crate) unsafe fn tend(hwnd: HWND) {
         }
         return;
     }
+    // a calm focus round: the second one sits down and reads along
+    let reads = crate::body::reading_round(&ST.lock().unwrap());
+    SetPropW(hwnd, wide(READS).as_ptr(), reads as isize as HANDLE);
     match (wanted, other()) {
         // give a new one time to appear before trying again
         (true, None) if !TWO.swap(true, Relaxed) => {} // look for one first

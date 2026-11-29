@@ -868,9 +868,14 @@ fn fetch(s: &mut State, hovered: bool, half: f32, px: f32) -> bool {
 
 // ---- the 30 Hz step ----
 
+/// Is it time to sit and read: a calm focus round, or the first pet reading through one?
+pub(crate) fn reading_round(s: &State) -> bool {
+    (s.focus && s.focus_calm && s.pomo_running && s.pomo_phase == 0) || s.read_along
+}
+
 /// May it start something by itself? Never while anything else wants attention.
 fn free(s: &State) -> bool {
-    !s.menu && !s.focus && !s.down && !s.quiet && !s.hidden && s.alert.is_none() && s.msg_left == 0 && s.fact_left == 0 && s.intro == intro::DONE
+    !s.menu && !s.focus && !s.read_along && !s.down && !s.quiet && !s.hidden && s.alert.is_none() && s.msg_left == 0 && s.fact_left == 0 && s.intro == intro::DONE
 }
 
 /// Pick the next thing to do by itself.
@@ -1524,7 +1529,7 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
         // a calm focus round: it sits down with a book, and looks up now and then to see that
         // you are at it; when the round is over it puts the book away
         {
-            let reading = s.focus && s.focus_calm && s.pomo_running && s.pomo_phase == 0;
+            let reading = reading_round(s);
             if s.body.clip == Some(Clip::Read) && !reading {
                 s.body.clip = None;
                 s.body.t = 0.0;
@@ -1922,7 +1927,7 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
                 if let Some(c) = s.body.clip {
                     let forced = matches!(c, Clip::Flinch | Clip::Dizzy | Clip::Angry | Clip::Eat | Clip::Land | Clip::SuperLand | Clip::Boing);
                     // reading is the one act a focus round is for
-                    if !forced && (mood == Pose::Sleep || (s.focus && s.pomo_running && c != Clip::Read)) {
+                    if !forced && (mood == Pose::Sleep || ((s.focus && s.pomo_running) || s.read_along) && c != Clip::Read) {
                         s.body.clip = None;
                     }
                 }
