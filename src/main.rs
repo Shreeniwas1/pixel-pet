@@ -31,6 +31,7 @@ mod maker;
 mod media;
 mod mood;
 mod music;
+mod nudge;
 mod net;
 mod opencode;
 mod pack;

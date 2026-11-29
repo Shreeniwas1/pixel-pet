@@ -56,7 +56,7 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
     };
     // what is in front changes slowly and costs a few system calls, so look once a second
     let look = ST.lock().unwrap().tick % 2 == 1;
-    let (busy, app, why) = if !look { (WAS_BUSY.load(Relaxed), String::new(), String::new()) } else if std::env::var_os("PIXEL_PET_TEST").is_some_and(|v| v != "busy") { (false, String::new(), String::new()) } else { busy_with(&list) };
+    let (busy, app, why, title) = if !look { (WAS_BUSY.load(Relaxed), String::new(), String::new(), String::new()) } else if std::env::var_os("PIXEL_PET_TEST").is_some_and(|v| v != "busy") { (false, String::new(), String::new(), String::new()) } else { busy_with(&list) };
     WAS_BUSY.store(busy, Relaxed);
     // hide at once, but only come back when the coast has been clear for a moment
     let wait = if dnd_on && busy { 4 } else { COAST.load(Relaxed).saturating_sub(1) };
@@ -73,7 +73,7 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
         let exe = app.rsplit('\\').next().unwrap_or("");
         if !exe.is_empty() && !exe.eq_ignore_ascii_case("explorer.exe") {
             s.last_app = exe.to_string();
-            s.last_path = app;
+            s.last_path = app.clone();
         }
         let chatty = presence::chatty(s.minimal, s.hidden);
         let hush = hushed(&s, now);
@@ -162,6 +162,21 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
                 }
             } else if let (Some(a), true) = (alert_sys, s.sys_on && !hush) {
                 say_text(&mut s, &care::sys_text(a), 24);
+            }
+        }
+
+        // drifting off in a focus round: what is in front is known once a second
+        if look {
+            let focusing = s.nudge_on && s.focus && s.pomo_running && s.pomo_phase == 0 && !friend::is_friend();
+            let exe = app.rsplit(['\\', '/']).next().unwrap_or("");
+            let away = if focusing { nudge::distraction(exe, &title, &s.distract) } else { None };
+            if let Some(name) = s.nudge.tick(focusing, away) {
+                if s.alert.is_none() && !full && !s.menu && s.eye_left == 0 {
+                    let (mins, said) = (pomo_remaining(&s).div_ceil(60), s.nudge.said);
+                    s.fact_left = 0;
+                    say_text(&mut s, &nudge::text(&name, mins, said), 16);
+                    body::react(&mut s, Clip::Sad);
+                }
             }
         }
 

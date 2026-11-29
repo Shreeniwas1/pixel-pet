@@ -52,13 +52,18 @@ pub fn is_player(exe: &str) -> bool {
 
 /// Is this browser window on a film streaming site? Judged by its title.
 pub fn is_streaming(exe: &str, title: &str) -> bool {
-    const BROWSERS: [&str; 9] = ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "zen", "applicationframehost"];
     const SITES: [&str; 10] = ["netflix", "prime video", "primevideo", "disney+", "hotstar", "sonyliv", "zee5", "crunchyroll", "hulu", "apple tv+"];
-    let e = exe.to_lowercase();
-    let e = e.strip_suffix(".exe").unwrap_or(&e);
     // a search for the site, or a page about it, is not a film
     let t = title.to_lowercase();
-    BROWSERS.contains(&e) && !t.contains("search") && SITES.iter().any(|s| t.contains(s))
+    is_browser(exe) && !t.contains("search") && SITES.iter().any(|s| t.contains(s))
+}
+
+/// Is this program a web browser?
+pub fn is_browser(exe: &str) -> bool {
+    const BROWSERS: [&str; 9] = ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "zen", "applicationframehost"];
+    let e = exe.to_lowercase();
+    let e = e.strip_suffix(".exe").unwrap_or(&e);
+    BROWSERS.contains(&e)
 }
 
 /// Is `exe` on the user's own list?

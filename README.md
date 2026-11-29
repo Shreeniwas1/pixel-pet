@@ -11,6 +11,7 @@ Free and open source. One 1.8 MB exe, no installer, no account, no telemetry.
 
 - **Smart tasks.** Type like you talk: `call mom tomorrow 5pm`, `stretch in 45m`, `standup weekdays 9:30`, `team sync every monday 10am`.
 - **Focus timer.** Pomodoro presets, a daily goal, streaks and a weekly recap. The stats show your best time of day to focus and how many rounds you saw through.
+- **Distraction nudge.** Drift off to YouTube, Reddit, X or an app you name during a focus round and, after twenty seconds, the pet reminds you how much of the round is left.
 - **Do not disturb.** For half an hour, an hour, two, or until the morning, and by itself in focus rounds and meetings: the pet keeps its own words for later, and your tasks and meetings still come.
 - **Network speed.** Live download and upload speed in a bubble beside the pet, plus CPU and memory if you like.
 - **Calendar reminders.** Add a calendar file, or the private link of Google Calendar or Outlook, and it tells you before things start.
@@ -114,7 +115,7 @@ All of them can be changed under **Settings > Keys and startup > Shortcut keys**
 
 Everything stays on your PC. There is no account and no telemetry. The speed bubble only reads your system's own
 traffic counters, the coding buddy reads Claude Code's log on your PC to see who spoke last, window titles are only
-compared with a list of film sites, and links in your quick launch open in your own browser. The clipboard history is
+compared with a list of film sites (and, in a focus round, of distracting ones), and links in your quick launch open in your own browser. The clipboard history is
 off until you switch it on, is only ever in memory, and leaves out what password managers mark as secret. For drives it only reads how much space is free. For downloads
 it only looks at the names and sizes in your Downloads folder, and for copies at the title of Windows' copy window.
 Your birthday, if you give it, is kept with the other settings.

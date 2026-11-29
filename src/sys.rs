@@ -75,10 +75,11 @@ unsafe fn fills_screen(w: HWND) -> bool {
     rules::is_fullscreen_app(rc(r), rc(mi.rcMonitor), IsZoomed(w) != 0, has_caption, &name)
 }
 
-/// What the user is busy with: should the pet hide, the path of the program in front, and why it hides.
-pub(crate) unsafe fn busy_with(list: &[String]) -> (bool, String, String) {
+/// What the user is busy with: should the pet hide, the path of the program in front, why it
+/// hides, and the title of the window in front.
+pub(crate) unsafe fn busy_with(list: &[String]) -> (bool, String, String, String) {
     let fg = GetForegroundWindow();
-    let (mut hide, mut app, mut why) = (false, String::new(), String::new());
+    let (mut hide, mut app, mut why, mut front) = (false, String::new(), String::new(), String::new());
     if !fg.is_null() && !is_ours(fg) {
         let mut pid = 0u32;
         GetWindowThreadProcessId(fg, &mut pid);
@@ -103,6 +104,7 @@ pub(crate) unsafe fn busy_with(list: &[String]) -> (bool, String, String) {
         };
         hide = !why.is_empty();
         app = path;
+        front = title;
     }
     // a game or film may go on playing on another monitor while the user clicks elsewhere
     if !hide {
@@ -126,7 +128,7 @@ pub(crate) unsafe fn busy_with(list: &[String]) -> (bool, String, String) {
             why = if state == QUNS_PRESENTATION_MODE { "Windows is in presentation mode" } else { "Windows says a full-screen game is running" }.to_string();
         }
     }
-    (hide, app, why)
+    (hide, app, why, front)
 }
 
 /// Seconds since the user last touched the mouse or keyboard.

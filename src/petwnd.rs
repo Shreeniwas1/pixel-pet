@@ -738,6 +738,15 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
                 40 => s.south = !s.south,
                 43 => s.quiet_focus = !s.quiet_focus,
                 44 => s.quiet_meetings = !s.quiet_meetings,
+                47 => s.nudge_on = !s.nudge_on,
+                48 => {
+                    let app = s.last_app.clone();
+                    if rules::is_listed(&s.distract, &app) {
+                        s.distract.retain(|e| !e.eq_ignore_ascii_case(&app));
+                    } else if !app.is_empty() && !app.contains('|') {
+                        s.distract.push(app);
+                    }
+                }
                 45 => {
                     s.files_on = !s.files_on;
                     downloads::ON.store(s.files_on, Relaxed);
