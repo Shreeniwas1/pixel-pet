@@ -739,6 +739,16 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
                 43 => s.quiet_focus = !s.quiet_focus,
                 44 => s.quiet_meetings = !s.quiet_meetings,
                 47 => s.nudge_on = !s.nudge_on,
+                49 => {
+                    // switching it off forgets what was counted
+                    s.screen_on = !s.screen_on;
+                    if !s.screen_on {
+                        s.screen = screentime::Usage::new();
+                        if let Some(p) = screentime::path() {
+                            let _ = std::fs::remove_file(p);
+                        }
+                    }
+                }
                 48 => {
                     let app = s.last_app.clone();
                     if rules::is_listed(&s.distract, &app) {

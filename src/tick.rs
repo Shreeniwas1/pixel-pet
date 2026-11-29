@@ -14,6 +14,9 @@ static WAS_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// Half-seconds until the pet comes back out of hiding.
 static COAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// When screen time was last counted.
+static COUNTED: Mutex<Option<Instant>> = Mutex::new(None);
+
 static LAST_ALPHA: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 
 /// Dim the idle pet to the chosen opacity; menus, messages and focus cards stay fully readable.
@@ -162,6 +165,16 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
                 }
             } else if let (Some(a), true) = (alert_sys, s.sys_on && !hush) {
                 say_text(&mut s, &care::sys_text(a), 24);
+            }
+        }
+
+        // screen time: the program in front, while somebody is there
+        if look {
+            let secs = COUNTED.lock().unwrap().replace(Instant::now()).map_or(0, |t| t.elapsed().as_secs_f32().round() as u32);
+            if s.screen_on && idle < screentime::IDLE && secs <= 5 && !friend::is_friend() {
+                if let Some(exe) = screentime::program(&app) {
+                    s.screen.add((now / 1440) as u32, &exe, secs);
+                }
             }
         }
 

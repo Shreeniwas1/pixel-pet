@@ -13,6 +13,7 @@ Free and open source. One 1.8 MB exe, no installer, no account, no telemetry.
 - **Focus timer.** Pomodoro presets, a daily goal, streaks and a weekly recap. The stats show your best time of day to focus and how many rounds you saw through.
 - **Distraction nudge.** Drift off to YouTube, Reddit, X or an app you name during a focus round and, after twenty seconds, the pet reminds you how much of the round is left.
 - **Do not disturb.** For half an hour, an hour, two, or until the morning, and by itself in focus rounds and meetings: the pet keeps its own words for later, and your tasks and meetings still come.
+- **Screen time.** Which programs you had in front today and for how long, with the average per day, in the Stats window. Time away from the keyboard does not count.
 - **Network speed.** Live download and upload speed in a bubble beside the pet, plus CPU and memory if you like.
 - **Calendar reminders.** Add a calendar file, or the private link of Google Calendar or Outlook, and it tells you before things start.
 - **Breaks.** Water, eyes, standing up and posture, each with its own time, and a counted-down rest for the eyes. Never in a focus round.
@@ -118,6 +119,7 @@ traffic counters, the coding buddy reads Claude Code's log on your PC to see who
 compared with a list of film sites (and, in a focus round, of distracting ones), and links in your quick launch open in your own browser. The clipboard history is
 off until you switch it on, is only ever in memory, and leaves out what password managers mark as secret. For drives it only reads how much space is free. For downloads
 it only looks at the names and sizes in your Downloads folder, and for copies at the title of Windows' copy window.
+Screen time keeps only program names and minutes, never window titles, for thirty days; switching it off forgets it.
 Your birthday, if you give it, is kept with the other settings.
 
 The app asks the internet for these things, and only these:

@@ -47,6 +47,7 @@ mod presence;
 mod rescue;
 mod rig;
 mod rules;
+mod screentime;
 mod seasons;
 mod secret;
 mod sound;
@@ -113,6 +114,9 @@ fn main() {
             sound::ON.store(s.sound_on, Relaxed);
             if !friend::is_friend() {
                 load_usage(&mut s);
+                if let Some(t) = screentime::path().and_then(|p| std::fs::read_to_string(p).ok()).filter(|_| s.screen_on) {
+                    s.screen = screentime::Usage::from_text(&t);
+                }
                 tokens::spawn();
                 buddy::spawn();
                 media::spawn();
