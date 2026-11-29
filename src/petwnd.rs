@@ -729,12 +729,34 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
                 1 => s.show_up = !s.show_up,
                 2 => s.bits = !s.bits,
                 3 => s.care_on = !s.care_on,
-                4 => s.sys_on = !s.sys_on,
+                4 => {
+                    s.sys_on = !s.sys_on;
+                    disks::ON.store(s.sys_on, Relaxed);
+                }
                 5 => s.dnd_on = !s.dnd_on,
                 39 => s.seasons_on = !s.seasons_on,
                 40 => s.south = !s.south,
                 43 => s.quiet_focus = !s.quiet_focus,
                 44 => s.quiet_meetings = !s.quiet_meetings,
+                47 => s.nudge_on = !s.nudge_on,
+                49 => {
+                    // switching it off forgets what was counted
+                    s.screen_on = !s.screen_on;
+                    if !s.screen_on {
+                        s.screen = screentime::Usage::new();
+                        if let Some(p) = screentime::path() {
+                            let _ = std::fs::remove_file(p);
+                        }
+                    }
+                }
+                48 => {
+                    let app = s.last_app.clone();
+                    if rules::is_listed(&s.distract, &app) {
+                        s.distract.retain(|e| !e.eq_ignore_ascii_case(&app));
+                    } else if !app.is_empty() && !app.contains('|') {
+                        s.distract.push(app);
+                    }
+                }
                 45 => {
                     s.files_on = !s.files_on;
                     downloads::ON.store(s.files_on, Relaxed);

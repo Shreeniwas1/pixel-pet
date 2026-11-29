@@ -14,6 +14,9 @@ static WAS_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// Half-seconds until the pet comes back out of hiding.
 static COAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// When screen time was last counted.
+static COUNTED: Mutex<Option<Instant>> = Mutex::new(None);
+
 static LAST_ALPHA: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 
 /// Dim the idle pet to the chosen opacity; menus, messages and focus cards stay fully readable.
@@ -56,7 +59,7 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
     };
     // what is in front changes slowly and costs a few system calls, so look once a second
     let look = ST.lock().unwrap().tick % 2 == 1;
-    let (busy, app, why) = if !look { (WAS_BUSY.load(Relaxed), String::new(), String::new()) } else if std::env::var_os("PIXEL_PET_TEST").is_some_and(|v| v != "busy") { (false, String::new(), String::new()) } else { busy_with(&list) };
+    let (busy, app, why, title) = if !look { (WAS_BUSY.load(Relaxed), String::new(), String::new(), String::new()) } else if std::env::var_os("PIXEL_PET_TEST").is_some_and(|v| v != "busy") { (false, String::new(), String::new(), String::new()) } else { busy_with(&list) };
     WAS_BUSY.store(busy, Relaxed);
     // hide at once, but only come back when the coast has been clear for a moment
     let wait = if dnd_on && busy { 4 } else { COAST.load(Relaxed).saturating_sub(1) };
@@ -73,7 +76,7 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
         let exe = app.rsplit('\\').next().unwrap_or("");
         if !exe.is_empty() && !exe.eq_ignore_ascii_case("explorer.exe") {
             s.last_app = exe.to_string();
-            s.last_path = app;
+            s.last_path = app.clone();
         }
         let chatty = presence::chatty(s.minimal, s.hidden);
         let hush = hushed(&s, now);
@@ -165,6 +168,31 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
             }
         }
 
+        // screen time: the program in front, while somebody is there
+        if look {
+            let secs = COUNTED.lock().unwrap().replace(Instant::now()).map_or(0, |t| t.elapsed().as_secs_f32().round() as u32);
+            if s.screen_on && idle < screentime::IDLE && secs <= 5 && !friend::is_friend() {
+                if let Some(exe) = screentime::program(&app) {
+                    s.screen.add((now / 1440) as u32, &exe, secs);
+                }
+            }
+        }
+
+        // drifting off in a focus round: what is in front is known once a second
+        if look {
+            let focusing = s.nudge_on && s.focus && s.pomo_running && s.pomo_phase == 0 && !friend::is_friend();
+            let exe = app.rsplit(['\\', '/']).next().unwrap_or("");
+            let away = if focusing { nudge::distraction(exe, &title, &s.distract) } else { None };
+            if let Some(name) = s.nudge.tick(focusing, away) {
+                if s.alert.is_none() && !full && !s.menu && s.eye_left == 0 {
+                    let (mins, said) = (pomo_remaining(&s).div_ceil(60), s.nudge.said);
+                    s.fact_left = 0;
+                    say_text(&mut s, &nudge::text(&name, mins, said), 16);
+                    body::react(&mut s, Clip::Sad);
+                }
+            }
+        }
+
         // meetings
         if s.alert.is_none() && !full {
             if let Some(t) = calendar::due(calendar::BEFORE[s.cal_before]) {
@@ -195,6 +223,14 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
                 body::react(&mut s, Clip::Cheer);
                 say_text(&mut s, &words, 16);
                 sound::play(Sound::Happy);
+            }
+        }
+
+        // a drive is nearly full
+        if s.alert.is_none() && !full && chatty && s.sys_on && s.msg_left == 0 && s.eye_left == 0 && !hush && !(s.focus && s.pomo_running) {
+            if let Some(words) = disks::due() {
+                body::react(&mut s, Clip::Sad);
+                say_text(&mut s, &words, 24);
             }
         }
 

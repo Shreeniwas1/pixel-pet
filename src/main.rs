@@ -11,6 +11,7 @@ mod buddy;
 mod builds;
 mod calc;
 mod calendar;
+mod disks;
 mod downloads;
 mod care;
 mod cast;
@@ -30,6 +31,7 @@ mod maker;
 mod media;
 mod mood;
 mod music;
+mod nudge;
 mod net;
 mod opencode;
 mod pack;
@@ -45,6 +47,7 @@ mod presence;
 mod rescue;
 mod rig;
 mod rules;
+mod screentime;
 mod seasons;
 mod secret;
 mod sound;
@@ -95,8 +98,10 @@ fn main() {
             s.scale = scale;
             load_cfg(&mut s);
             downloads::ON.store(s.files_on && !friend::is_friend(), Relaxed);
+            disks::ON.store(s.sys_on && !friend::is_friend(), Relaxed);
             if !friend::is_friend() {
                 downloads::spawn();
+                disks::spawn();
             }
             if s.born == 0 {
                 s.born = local_now().1; // the day it came, for its birthday
@@ -109,6 +114,9 @@ fn main() {
             sound::ON.store(s.sound_on, Relaxed);
             if !friend::is_friend() {
                 load_usage(&mut s);
+                if let Some(t) = screentime::path().and_then(|p| std::fs::read_to_string(p).ok()).filter(|_| s.screen_on) {
+                    s.screen = screentime::Usage::from_text(&t);
+                }
                 tokens::spawn();
                 buddy::spawn();
                 media::spawn();

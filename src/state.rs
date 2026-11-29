@@ -38,6 +38,11 @@ pub(crate) struct State {
     pub stats_range: usize, // stats window chart: 0 = 7 days, 1 = 14, 2 = 30
     pub coach: Coach,
     pub watch: Watch,
+    pub nudge: nudge::Nudge,
+    pub nudge_on: bool,         // a word when a focus round drifts off to a distraction
+    pub distract: Vec<String>,  // the user's own distracting programs
+    pub screen: screentime::Usage,
+    pub screen_on: bool,        // count which programs are in front
     pub care_on: bool,
     pub updates: u8,      // look for newer versions: update::ASK, YES or NO
     pub update_told: String, // the newer version it told about
@@ -369,6 +374,11 @@ pub(crate) static ST: Mutex<State> = Mutex::new(State {
     stats_range: 0,
     coach: Coach::new(),
     watch: Watch::new(),
+    nudge: nudge::Nudge::new(),
+    nudge_on: true,
+    distract: Vec::new(),
+    screen: screentime::Usage::new(),
+    screen_on: true,
     care_on: true,
     updates: update::ASK,
     update_told: String::new(),

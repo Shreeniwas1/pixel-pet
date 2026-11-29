@@ -7,7 +7,7 @@ use crate::prelude::*;
 // ======================================================================
 
 pub(crate) const STATS_W: i32 = 480;
-pub(crate) const STATS_H: i32 = 736;
+pub(crate) const STATS_H: i32 = 858;
 pub(crate) const RANGES: [(u32, &str); 3] = [(7, "7D"), (14, "14D"), (30, "30D")];
 
 /// DPI scale for the stats window, capped so the whole window fits the screen.
@@ -99,6 +99,9 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
         hours: [u32; 24],
         best: Option<u32>,
         rounds: (u32, u32),
+        screen_on: bool,
+        apps: Vec<(String, u32)>,
+        span: (u32, u32),
     }
     let sn = {
         let s = ST.lock().unwrap();
@@ -124,6 +127,9 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
             hours: s.stats.hours,
             best: s.stats.best_hours(),
             rounds: s.stats.finished(day, RANGES[s.stats_range].0),
+            screen_on: s.screen_on,
+            apps: s.screen.top(day, 1),
+            span: s.screen.total(day, RANGES[s.stats_range].0),
         }
     };
     let k = |v: i32| (v as f32 * sn.dpi).round() as i32;
@@ -455,6 +461,56 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
                     text_at(dc, l, &mut r, DT_SINGLELINE | DT_VCENTER);
                 }
             }
+        }
+    }
+
+    // screen time: the programs in front today, and the average over the chosen days
+    {
+        let (x, y, cw, ch) = (k(14), k(730), w - 2 * k(14), k(114));
+        fill(dc, x, y, cw, ch, GREEN);
+        fill(dc, x + k(2), y + k(2), cw - k(4), ch - k(4), theme().panel);
+        let lw = cw / 3;
+        let today: u32 = sn.apps.iter().map(|a| a.1).sum();
+        SelectObject(dc, f12);
+        SetTextColor(dc, theme().dim);
+        let mut r = rc(x + k(10), y + k(5), lw, k(16));
+        text_at(dc, "SCREEN TIME TODAY", &mut r, DT_SINGLELINE | DT_VCENTER);
+        SelectObject(dc, f26);
+        SetTextColor(dc, GREEN);
+        let big = if !sn.screen_on { "OFF".to_string() } else if today == 0 { "-".to_string() } else { screentime::clock(today) };
+        let mut r = rc(x + k(10), y + k(22), lw, k(30));
+        text_at(dc, &big, &mut r, DT_SINGLELINE | DT_VCENTER);
+        SelectObject(dc, f12);
+        SetTextColor(dc, theme().hint);
+        let (secs, days) = sn.span;
+        let lines = if !sn.screen_on {
+            ["TURN ON IN SETTINGS,".to_string(), "SHOW, SCREEN TIME".to_string()]
+        } else {
+            [format!("AVG {}/DAY {}", screentime::clock(secs / days.max(1)), RANGES[sn.range].1), format!("{days} DAYS USED")]
+        };
+        for (i, l) in lines.iter().enumerate() {
+            let mut r = rc(x + k(10), y + k(56) + i as i32 * k(16), lw - k(4), k(14));
+            text_at(dc, l, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        }
+        // the busiest programs, one bar each
+        let (rx, rw, row) = (x + lw + k(8), cw - lw - k(18), k(20));
+        let peak = sn.apps.first().map_or(1, |a| a.1.max(1));
+        if sn.screen_on && sn.apps.is_empty() {
+            SetTextColor(dc, theme().hint);
+            let mut r = rc(rx, y + k(8), rw, row);
+            text_at(dc, "NOTHING COUNTED YET TODAY", &mut r, DT_SINGLELINE | DT_VCENTER);
+        }
+        for (i, (exe, s)) in sn.apps.iter().take(screentime::TOP).enumerate() {
+            let ry = y + k(8) + i as i32 * row;
+            SetTextColor(dc, CREAM);
+            let mut r = rc(rx, ry, k(104), row);
+            text_at(dc, &screentime::name(exe).to_uppercase(), &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            let (bx, bw) = (rx + k(110), rw - k(110) - k(66));
+            fill(dc, bx, ry + k(6), bw, k(8), theme().panel_light);
+            fill(dc, bx, ry + k(6), ((bw as f32 * *s as f32 / peak as f32).round() as i32).max(k(2)), k(8), if i == 0 { GREEN } else { UP_BLUE });
+            SetTextColor(dc, theme().hint);
+            let mut r = rc(rx + rw - k(62), ry, k(62), row);
+            text_at(dc, &screentime::clock(*s), &mut r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
         }
     }
 
