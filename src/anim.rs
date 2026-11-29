@@ -117,6 +117,7 @@ pub(crate) enum Clip {
     Type,
     Think,
     Read, // a focus round: reads, and looks up now and then
+    Meditate, // guided breathing: sits with eyes closed and breathes with you
     // how the PC is doing
     Hot,
     Low,
@@ -136,7 +137,7 @@ pub(crate) const COMMON_MACHINE: &[Clip] = &[Clip::Look, Clip::Hop, Clip::Dance,
 /// The moves a pack may ask for by name.
 pub(crate) const ACTS: &[(&str, Clip)] = &[
     ("look", Clip::Look), ("wave", Clip::Wave), ("dance", Clip::Dance), ("hop", Clip::Hop), ("yawn", Clip::Yawn), ("sneeze", Clip::Sneeze), ("sit", Clip::Sit), ("spin", Clip::Spin),
-    ("groove", Clip::Groove), ("headbang", Clip::Headbang), ("disco", Clip::Disco), ("type", Clip::Type), ("think", Clip::Think), ("read", Clip::Read), ("groom", Clip::Groom), ("wag", Clip::Wag),
+    ("groove", Clip::Groove), ("headbang", Clip::Headbang), ("disco", Clip::Disco), ("type", Clip::Type), ("think", Clip::Think), ("read", Clip::Read), ("meditate", Clip::Meditate), ("groom", Clip::Groom), ("wag", Clip::Wag),
     ("pounce", Clip::Pounce), ("jiggle", Clip::Jiggle), ("phone", Clip::Phone), ("sip", Clip::Sip), ("backflip", Clip::Backflip), ("rev", Clip::Rev), ("drift", Clip::Drift),
     ("honk", Clip::Honk), ("glitch", Clip::Glitch), ("slide", Clip::Slide), ("roar", Clip::Roar), ("spook", Clip::Spook), ("loop", Clip::Loop), ("vanish", Clip::Vanish),
     ("float", Clip::Float), ("hops", Clip::Hops), ("tongue", Clip::Tongue), ("scan", Clip::Beam), ("wheelie", Clip::Wheelie),
@@ -163,7 +164,7 @@ impl Clip {
             Clip::Flying | Clip::Vault | Clip::Brace | Clip::Dangling | Clip::Warping => return None,
             Clip::SuperLand => 1.1,
             Clip::Type => 6.0,
-            Clip::Read => READ_LEN,
+            Clip::Read | Clip::Meditate => READ_LEN,
             Clip::Think => 3.6,
             Clip::Hot => 4.0,
             Clip::Low => 3.5,
@@ -376,6 +377,23 @@ pub(crate) fn reading(t: f32) -> (f32, f32, f32) {
     let up = ramp(12.0, 0.3) - ramp(13.8, 0.3);
     let page = if (17.0..17.6).contains(&c) { ramp(17.0, 0.6) } else { 0.0 };
     (up, page, (t / 0.8).min(1.0))
+}
+
+/// One breath: in for 4 seconds, hold for 4, out for 6.
+pub(crate) const BREATH: f32 = 14.0;
+
+/// Where in its breath it is: (how full, 0..1; 0 breathing in, 1 holding, 2 breathing out).
+pub(crate) fn breath(t: f32) -> (f32, u8) {
+    let c = t % BREATH;
+    if c < 4.0 {
+        let k = c / 4.0;
+        (k * k * (3.0 - 2.0 * k), 0)
+    } else if c < 8.0 {
+        (1.0, 1)
+    } else {
+        let k = (c - 8.0) / 6.0;
+        (1.0 - k * k * (3.0 - 2.0 * k), 2)
+    }
 }
 
 /// Is the reading pet moving right now (so it needs every frame)?
@@ -882,6 +900,21 @@ pub(crate) fn sample(pet: &Pet, clip: Clip, t: f32, p: &Push) -> Rig {
                 r.prop = Prop::None;
             }
         }
+        Clip::Meditate => {
+            // sits with its eyes shut, hands out, and swells and settles with the breath
+            let sit = (t / 0.8).min(1.0);
+            let (full, _) = breath(t);
+            r.crouch = sit;
+            r.legs = [(-1.2 * sit, 0.0), (1.2 * sit, 0.0)];
+            r.arms = [55.0 + 10.0 * full, 55.0 + 10.0 * full];
+            r.eyes = Eyes::Closed;
+            r.squash(1.0 + 0.07 * full);
+            r.head = (0.0, -0.3 * full);
+            r.dy += 0.4 * full;
+            if pet.arms.is_none() {
+                r.crouch = 0.0;
+            }
+        }
         Clip::Think => {
             let e = ease(t, len, 0.4);
             r.arms_front = true;
@@ -1048,7 +1081,7 @@ mod tests {
         Clip::Fall, Clip::Land, Clip::Boing, Clip::Flinch, Clip::Dizzy, Clip::Angry, Clip::Eat, Clip::Look, Clip::Wave, Clip::Dance, Clip::Hop,
         Clip::Yawn, Clip::Sneeze, Clip::Sit, Clip::Spin, Clip::Hungry, Clip::Groom, Clip::Wag, Clip::Pounce, Clip::Jiggle, Clip::Phone, Clip::Sip,
         Clip::Backflip, Clip::Rev, Clip::Drift, Clip::Honk, Clip::Glitch, Clip::Slide, Clip::Roar, Clip::Spook, Clip::Loop, Clip::Vanish,
-        Clip::Float, Clip::Hops, Clip::Tongue, Clip::Beam, Clip::Wheelie, Clip::Groove, Clip::Headbang, Clip::Disco, Clip::Climb, Clip::Glide, Clip::Hot, Clip::Low, Clip::Charge, Clip::Type, Clip::Think, Clip::Read,
+        Clip::Float, Clip::Hops, Clip::Tongue, Clip::Beam, Clip::Wheelie, Clip::Groove, Clip::Headbang, Clip::Disco, Clip::Climb, Clip::Glide, Clip::Hot, Clip::Low, Clip::Charge, Clip::Type, Clip::Think, Clip::Read, Clip::Meditate,
         Clip::Blast, Clip::Soar, Clip::Flare, Clip::Punch, Clip::Storm, Clip::Stomp, Clip::Zap, Clip::Swing, Clip::Hang, Clip::Line, Clip::Portal, Clip::Levitate, Clip::Pulse, Clip::Fade, Clip::Shrink, Clip::Giant, Clip::Slice, Clip::Reach, Clip::Bloom, Clip::Lull, Clip::Doubles, Clip::Moonrise, Clip::BigFist, Clip::Kneel, Clip::Echo, Clip::Dash, Clip::Spikes,
         Clip::Bubble, Clip::Orbit, Clip::Blaze, Clip::Surf, Clip::Limbs, Clip::Lob, Clip::Flick, Clip::Swinging, Clip::Zipping, Clip::Hanging, Clip::Flying, Clip::Vault, Clip::Brace, Clip::Dangling, Clip::Warping, Clip::SuperLand,
     ];

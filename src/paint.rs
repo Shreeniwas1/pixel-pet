@@ -161,6 +161,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         done: u32,
         goal: u32,
         calm: bool, // a running round in the calm style: only a small time bubble
+        breath: Option<(f32, u64, u64)>, // a breathing session: seconds in, seconds left, length
     }
     let fs = {
         let s = ST.lock().unwrap();
@@ -187,6 +188,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             done: s.stats.today((local_now().0 / 1440) as u32).0,
             goal: s.stats.goal,
             calm: presence::calm_round(&s),
+            breath: s.breathe.map(|(began, secs)| {
+                let t = began.elapsed().as_secs_f32();
+                (t, (secs as u64).saturating_sub(t as u64), secs as u64)
+            }),
         }
     };
     let (minimal, hover, pc, pet_size) = {
@@ -334,7 +339,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let mut hover_rect = pet_rect; // grows with whatever is drawn beside the pet
 
     // --- info bubble beside the pet; hidden in focus mode, while it is moving about, and until hovered in minimal mode ---
-    if !fs.focus && !ms.open && resting && (!minimal || hover) {
+    if !fs.focus && fs.breath.is_none() && !ms.open && resting && (!minimal || hover) {
     let ap = u(3);
     let (row_h, bd, frame) = if minimal { (u(26), u(1).max(1), theme().panel_edge) } else { (u(26), u(3), GREEN) };
     let ai_tokens = { let (on, cache) = { let s = ST.lock().unwrap(); (s.tokens_on, s.cache_on) }; let t = TOK.lock().unwrap(); let n = shown(&t.sum(1), cache); (on && t.found && n > 0).then(|| n) };
@@ -420,34 +425,22 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let mut focus_bubble_y: Option<i32> = None;
     // minimal mode folds the cards into a small clock until hovered; a bubble keeps them folded
     // so its buttons do not jump away from the mouse
+    // breathing: a small bubble says when to breathe in, hold and breathe out
+    if let Some((t, left, total)) = fs.breath.filter(|_| !ms.open) {
+        let (_, phase) = breath(t);
+        let label = ["BREATHE IN", "HOLD", "BREATHE OUT"][phase as usize];
+        let accent = [UP_BLUE, PINK, GREEN][phase as usize];
+        let x = side_bubble(dc, label, accent, (total - left, total), flipx, (cx, cw, cy), &u);
+        hover_rect = presence::union(hover_rect, x);
+    }
     let cards = fs.focus && !ms.open && ((!minimal && !fs.calm) || (hover && bubble_h == 0));
-    if fs.focus && !ms.open && !cards && fs.calm {
+    if fs.focus && fs.breath.is_none() && !ms.open && !cards && fs.calm {
         // a small speech bubble beside its head: minutes only, seconds in the last one
         let accent = if fs.phase == 0 { TOMATO } else { GREEN };
         let text = if fs.remain >= 60 { format!("{} MIN", fs.remain.div_ceil(60)) } else { format!("{}S", fs.remain) };
         let label = if fs.phase == 0 { text } else { format!("BREAK {text}") };
-        let mut sz = SIZE { cx: 0, cy: 0 };
-        let wl: Vec<u16> = label.encode_utf16().collect();
-        GetTextExtentPoint32W(dc, wl.as_ptr(), wl.len() as i32, &mut sz);
-        let (pw, ph, b) = (sz.cx + u(16), u(22), u(1).max(1));
-        let tail = u(6);
-        let x = if flipx { cx + cw + tail } else { cx - tail - pw };
-        let y = cy + u(2);
-        fill(dc, x, y, pw, ph, theme().panel_edge);
-        fill(dc, x + b, y + b, pw - 2 * b, ph - 2 * b, theme().ink);
-        // the tail, in steps, pointing at the pet
-        for i in 0..3 {
-            let len = u(2) * (3 - i); // narrower on the way down
-            let tx = if flipx { x - len } else { x + pw };
-            fill(dc, tx, y + ph - u(9) + i * u(2), len, u(2), theme().panel_edge);
-        }
-        // how much of the round is gone, as a thin line along its bottom
-        let done = if fs.total == 0 { 0 } else { ((pw - 4 * b) as u64 * fs.total.saturating_sub(fs.remain) / fs.total) as i32 };
-        fill(dc, x + 2 * b, y + ph - 3 * b, done, b, accent);
-        SetTextColor(dc, accent);
-        let mut r = rc(x, y, pw, ph - b);
-        text_at(dc, &label, &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-        hover_rect = presence::union(hover_rect, rc(x - tail, y, pw + 2 * tail, ph));
+        let r = side_bubble(dc, &label, accent, (fs.total.saturating_sub(fs.remain), fs.total), flipx, (cx, cw, cy), &u);
+        hover_rect = presence::union(hover_rect, r);
     } else if fs.focus && !ms.open && !cards {
         let (pw, ph) = (u(58), u(24));
         let x = if flipx { cx + cw + u(8) } else { cx - u(8) - pw };
@@ -662,4 +655,29 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let r = ps.rcPaint;
     BitBlt(screen, r.left, r.top, r.right - r.left, r.bottom - r.top, dc, r.left, r.top, SRCCOPY);
     EndPaint(hwnd, &ps);
+}
+
+/// A small speech bubble beside the pet's head, with a thin line along its bottom for how far
+/// something has got. Returns the space it takes.
+unsafe fn side_bubble(dc: HDC, label: &str, accent: u32, (done, total): (u64, u64), flipx: bool, (cx, cw, cy): (i32, i32, i32), u: &dyn Fn(i32) -> i32) -> RECT {
+    let mut sz = SIZE { cx: 0, cy: 0 };
+    let wl: Vec<u16> = label.encode_utf16().collect();
+    GetTextExtentPoint32W(dc, wl.as_ptr(), wl.len() as i32, &mut sz);
+    let (pw, ph, b, tail) = (sz.cx + u(16), u(22), u(1).max(1), u(6));
+    let x = if flipx { cx + cw + tail } else { cx - tail - pw };
+    let y = cy + u(2);
+    fill(dc, x, y, pw, ph, theme().panel_edge);
+    fill(dc, x + b, y + b, pw - 2 * b, ph - 2 * b, theme().ink);
+    // the tail, in steps, pointing at the pet
+    for i in 0..3 {
+        let len = u(2) * (3 - i);
+        let tx = if flipx { x - len } else { x + pw };
+        fill(dc, tx, y + ph - u(9) + i * u(2), len, u(2), theme().panel_edge);
+    }
+    let got = if total == 0 { 0 } else { ((pw - 4 * b) as u64 * done.min(total) / total) as i32 };
+    fill(dc, x + 2 * b, y + ph - 3 * b, got, b, accent);
+    SetTextColor(dc, accent);
+    let mut r = rc(x, y, pw, ph - b);
+    text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    rc(x - tail, y, pw + 2 * tail, ph)
 }

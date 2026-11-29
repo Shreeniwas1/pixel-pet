@@ -41,6 +41,10 @@ pub(crate) struct State {
     pub nudge: nudge::Nudge,
     pub focus_calm: bool,       // focus rounds: the pet reads and a small bubble keeps time
     pub read_along: bool,       // the second pet: the first is reading through a focus round
+    pub calm_along: bool,       // the second pet: the first is breathing with you
+    pub breathe: Option<(Instant, u32)>, // a breathing session: when it began, how many seconds
+    pub breathe_len: usize,     // which of BREATHE_MINS
+    pub mindful: (u32, u32, u32), // minutes of breathing: (day, that day, in all)
     pub nudge_on: bool,         // a word when a focus round drifts off to a distraction
     pub distract: Vec<String>,  // the user's own distracting programs
     pub screen: screentime::Usage,
@@ -216,6 +220,7 @@ pub(crate) enum MAct {
     PetPage(usize),
     PetTab(usize),
     Clips,
+    Breathe,
     Builds,
     BuildAdd,
     BuildOpen(usize),
@@ -352,8 +357,11 @@ pub(crate) fn quiet_label(s: &State, now: i64) -> String {
 
 /// It keeps what it would say for later: asked to, in a focus round, or in a meeting. What the
 /// user asked to be told (tasks and meetings) still comes.
+/// How long a breathing session can be, in minutes.
+pub(crate) const BREATHE_MINS: [u32; 3] = [1, 3, 5];
+
 pub(crate) fn hushed(s: &State, now: i64) -> bool {
-    s.quiet_until > now || (s.quiet_focus && s.focus && s.pomo_running && s.pomo_phase == 0) || (s.quiet_meetings && calendar::in_meeting())
+    s.breathe.is_some() || s.quiet_until > now || (s.quiet_focus && s.focus && s.pomo_running && s.pomo_phase == 0) || (s.quiet_meetings && calendar::in_meeting())
 }
 
 pub(crate) const NO_RECT: RECT = RECT { left: 0, top: 0, right: 0, bottom: 0 };
@@ -379,6 +387,10 @@ pub(crate) static ST: Mutex<State> = Mutex::new(State {
     nudge: nudge::Nudge::new(),
     focus_calm: true,
     read_along: false,
+    calm_along: false,
+    breathe: None,
+    breathe_len: 1,
+    mindful: (0, 0, 0),
     nudge_on: true,
     distract: Vec::new(),
     screen: screentime::Usage::new(),

@@ -227,6 +227,23 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
             }
         }
 
+        // a breathing session that has run its time
+        if let Some((began, secs)) = s.breathe {
+            if began.elapsed().as_secs() >= secs as u64 {
+                s.breathe = None;
+                let mins = secs / 60;
+                let day = (now / 1440) as u32;
+                let today = if s.mindful.0 == day { s.mindful.1 } else { 0 };
+                s.mindful = (day, today + mins, s.mindful.2 + mins);
+                let words = if mins == 1 { "That was a calm minute. Well done.".to_string() } else { format!("That was {mins} calm minutes. Well done.") };
+                say_text(&mut s, &words, 16);
+                body::react(&mut s, Clip::Stretch);
+                sound::play(Sound::Happy);
+                body::gain(&mut s, 2);
+                save_cfg(&s);
+            }
+        }
+
         // a drive is nearly full
         if s.alert.is_none() && !full && chatty && s.sys_on && s.msg_left == 0 && s.eye_left == 0 && !hush && !(s.focus && s.pomo_running) {
             if let Some(words) = disks::due() {

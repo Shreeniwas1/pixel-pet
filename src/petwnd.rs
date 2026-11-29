@@ -597,6 +597,17 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
             reanchor(hwnd, close_menu);
             maker::show();
         }
+        MAct::Breathe => {
+            reanchor(hwnd, close_menu);
+            let mut s = ST.lock().unwrap();
+            if s.breathe.take().is_none() {
+                let mins = BREATHE_MINS[s.breathe_len.min(BREATHE_MINS.len() - 1)];
+                s.breathe = Some((Instant::now(), mins * 60));
+                s.body.stop();
+                s.msg_left = 0;
+                s.fact_left = 0;
+            }
+        }
         MAct::Clips => {
             reanchor(hwnd, close_menu);
             clips::show();
@@ -739,6 +750,7 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
                 43 => s.quiet_focus = !s.quiet_focus,
                 44 => s.quiet_meetings = !s.quiet_meetings,
                 47 => s.nudge_on = !s.nudge_on,
+                51 => s.breathe_len = (s.breathe_len + 1) % BREATHE_MINS.len(),
                 50 => s.focus_calm = !s.focus_calm,
                 49 => {
                     // switching it off forgets what was counted

@@ -623,7 +623,7 @@ mod tests {
     #[test]
     fn no_pose_is_cut_off_by_the_canvas() {
         for pet in PETS.iter() {
-            for &c in COMMON.iter().chain(pet.tricks).chain(&[Clip::Walk, Clip::Run, Clip::Held, Clip::Fall, Clip::Cheer, Clip::Eat, Clip::Groove, Clip::Headbang, Clip::Disco, Clip::Climb, Clip::Glide, Clip::Hot, Clip::Low, Clip::Charge, Clip::Type, Clip::Think, Clip::Read, Clip::Flying, Clip::Vault, Clip::Brace, Clip::Dangling, Clip::Warping, Clip::SuperLand]) {
+            for &c in COMMON.iter().chain(pet.tricks).chain(&[Clip::Walk, Clip::Run, Clip::Held, Clip::Fall, Clip::Cheer, Clip::Eat, Clip::Groove, Clip::Headbang, Clip::Disco, Clip::Climb, Clip::Glide, Clip::Hot, Clip::Low, Clip::Charge, Clip::Type, Clip::Think, Clip::Read, Clip::Meditate, Clip::Flying, Clip::Vault, Clip::Brace, Clip::Dangling, Clip::Warping, Clip::SuperLand]) {
                 for i in 0..15 {
                     let t = i as f32 / 15.0 * c.secs().unwrap_or(2.0);
                     let r = sample(pet, c, t, &Push { food: pet.foods[0], ..Push::NONE });
@@ -754,6 +754,8 @@ mod tests {
         // a focus round: reading, looking up at you, turning a page
         let read = (0..16usize).flat_map(|p| [5.0, 13.0, 17.3].map(|t| (p, Clip::Read, t))).collect();
         sheet("read", read, 12);
+        let calm = (0..16usize).flat_map(|p| [2.0, 6.0, 12.0].map(|t| (p, Clip::Meditate, t))).collect();
+        sheet("meditate", calm, 12);
         let acts = [Clip::Sleep, Clip::Held, Clip::Pull, Clip::Flinch, Clip::Dizzy, Clip::Angry, Clip::Eat, Clip::Cheer, Clip::Wave, Clip::Dance, Clip::Sit, Clip::Yawn];
         let per = (0..16usize).flat_map(|p| acts.map(|c| (p, c, c.secs().map_or(0.6, |s| s * 0.42)))).collect();
         sheet("acts", per, acts.len() as i32);

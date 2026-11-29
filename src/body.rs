@@ -870,12 +870,17 @@ fn fetch(s: &mut State, hovered: bool, half: f32, px: f32) -> bool {
 
 /// Is it time to sit and read: a calm focus round, or the first pet reading through one?
 pub(crate) fn reading_round(s: &State) -> bool {
-    (s.focus && s.focus_calm && s.pomo_running && s.pomo_phase == 0) || s.read_along
+    !breathing(s) && ((s.focus && s.focus_calm && s.pomo_running && s.pomo_phase == 0) || s.read_along)
+}
+
+/// Is it breathing with you (or is the first pet)?
+pub(crate) fn breathing(s: &State) -> bool {
+    s.breathe.is_some() || s.calm_along
 }
 
 /// May it start something by itself? Never while anything else wants attention.
 fn free(s: &State) -> bool {
-    !s.menu && !s.focus && !s.read_along && !s.down && !s.quiet && !s.hidden && s.alert.is_none() && s.msg_left == 0 && s.fact_left == 0 && s.intro == intro::DONE
+    !s.menu && !s.focus && !s.read_along && !breathing(s) && !s.down && !s.quiet && !s.hidden && s.alert.is_none() && s.msg_left == 0 && s.fact_left == 0 && s.intro == intro::DONE
 }
 
 /// Pick the next thing to do by itself.
@@ -1529,12 +1534,16 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
         // a calm focus round: it sits down with a book, and looks up now and then to see that
         // you are at it; when the round is over it puts the book away
         {
-            let reading = reading_round(s);
-            if s.body.clip == Some(Clip::Read) && !reading {
+            let want = if breathing(s) { Some(Clip::Meditate) } else if reading_round(s) { Some(Clip::Read) } else { None };
+            let calm = matches!(s.body.clip, Some(Clip::Read | Clip::Meditate));
+            if calm && s.body.clip != want {
                 s.body.clip = None;
                 s.body.t = 0.0;
-            } else if reading && s.body.clip.is_none() && s.body.mode == Mode::Rest && s.body.meal.is_none() && grounded && !s.down && !s.menu && mood != Pose::Sleep {
-                s.body.start(Clip::Read);
+            }
+            // breathing wakes it up; reading waits until it is awake
+            let ready = s.body.mode == Mode::Rest && s.body.meal.is_none() && grounded && !s.down && !s.menu && (mood != Pose::Sleep || want == Some(Clip::Meditate));
+            if let Some(c) = want.filter(|_| ready && s.body.clip.is_none()) {
+                s.body.start(c);
             }
         }
 
@@ -1927,7 +1936,7 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
                 if let Some(c) = s.body.clip {
                     let forced = matches!(c, Clip::Flinch | Clip::Dizzy | Clip::Angry | Clip::Eat | Clip::Land | Clip::SuperLand | Clip::Boing);
                     // reading is the one act a focus round is for
-                    if !forced && (mood == Pose::Sleep || ((s.focus && s.pomo_running) || s.read_along) && c != Clip::Read) {
+                    if !forced && ((mood == Pose::Sleep && c != Clip::Meditate) || ((s.focus && s.pomo_running) || s.read_along || breathing(s)) && !matches!(c, Clip::Read | Clip::Meditate)) {
                         s.body.clip = None;
                     }
                 }

@@ -8,7 +8,7 @@ use crate::prelude::*;
 
 /// Two columns side by side: focus on the left, you and your PC on the right.
 pub(crate) const STATS_W: i32 = 946;
-pub(crate) const STATS_H: i32 = 476;
+pub(crate) const STATS_H: i32 = 496;
 /// One column with its margins, and how far the right one is moved over.
 const COL_W: i32 = 480;
 const RIGHT: i32 = 466;
@@ -103,6 +103,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
         hours: [u32; 24],
         best: Option<u32>,
         rounds: (u32, u32),
+        mindful: (u32, u32),
         screen_on: bool,
         apps: Vec<(String, u32)>,
         span: (u32, u32),
@@ -131,6 +132,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
             hours: s.stats.hours,
             best: s.stats.best_hours(),
             rounds: s.stats.finished(day, RANGES[s.stats_range].0),
+            mindful: (if s.mindful.0 == day { s.mindful.1 } else { 0 }, s.mindful.2),
             screen_on: s.screen_on,
             apps: s.screen.top(day, 1),
             span: s.screen.total(day, RANGES[s.stats_range].0),
@@ -286,6 +288,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
         ("ALL TIME", format!("{} SESSIONS, {}H {:02}M", sessions, minutes / 60, minutes % 60)),
         ("ACTIVE DAYS", format!("{}   ({:.1} SESSIONS EACH)", active, avg)),
         ("BEST DAY", best_txt),
+        ("MINDFUL", format!("{} MIN TODAY, {}H {:02}M IN ALL", sn.mindful.0, sn.mindful.1 / 60, sn.mindful.1 % 60)),
     ]
     .into_iter()
     .enumerate()

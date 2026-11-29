@@ -16,6 +16,7 @@ Free and open source. One 1.8 MB exe, no installer, no account, no telemetry.
 - **Screen time.** Which programs you had in front today and for how long, with the average per day, in the Stats window. Time away from the keyboard does not count.
 - **Network speed.** Live download and upload speed in a bubble beside the pet, plus CPU and memory if you like.
 - **Calendar reminders.** Add a calendar file, or the private link of Google Calendar or Outlook, and it tells you before things start.
+- **Breathe.** In the hub, Tools, Breathe: one, three or five minutes of guided breathing. The pet sits with its eyes closed and swells and settles with you while a small bubble says breathe in, hold, breathe out (4, 4 and 6 seconds). The minutes show in Stats.
 - **Breaks.** Water, eyes, standing up and posture, each with its own time, and a counted-down rest for the eyes. Never in a focus round.
 - **Build watcher.** Cheers when GitHub Actions pass and reels when they fail. Your own scripts can tell it too: `pixel-pet --tell pass my tests`.
 - **Downloads and copies.** Cheers when a big download lands in your Downloads folder, and on Windows when a copy of files is done.

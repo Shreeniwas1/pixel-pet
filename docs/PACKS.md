@@ -66,7 +66,7 @@ outline, `E` an eye. The other letters every pack has:
 | `foods` | three of: fish milk bone meat cookie tea pizza burger coffee fuel oil nitro battery bolt ice-pop candy carrot apple fly plasma ramen cake donut shawarma water |
 | `tricks` | one to eight moves: the pack's own, or the pet's |
 
-The pet's moves: look wave dance hop yawn sneeze sit spin groove headbang disco type think read groom wag pounce
+The pet's moves: look wave dance hop yawn sneeze sit spin groove headbang disco type think read meditate groom wag pounce
 jiggle phone sip backflip rev drift honk glitch slide roar spook loop vanish float hops tongue scan wheelie blast
 soar flare punch storm stomp zap swing hang line portal levitate pulse fade shrink giant slice reach bloom lull
 doubles moonrise big-fist kneel echo dash spikes bubble orbit blaze surf limbs lob flick
