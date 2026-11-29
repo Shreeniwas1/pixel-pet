@@ -6,8 +6,12 @@ use crate::prelude::*;
 // stats window (custom pixel-drawn, like the todo window)
 // ======================================================================
 
-pub(crate) const STATS_W: i32 = 480;
-pub(crate) const STATS_H: i32 = 858;
+/// Two columns side by side: focus on the left, you and your PC on the right.
+pub(crate) const STATS_W: i32 = 946;
+pub(crate) const STATS_H: i32 = 476;
+/// One column with its margins, and how far the right one is moved over.
+const COL_W: i32 = 480;
+const RIGHT: i32 = 466;
 pub(crate) const RANGES: [(u32, &str); 3] = [(7, "7D"), (14, "14D"), (30, "30D")];
 
 /// DPI scale for the stats window, capped so the whole window fits the screen.
@@ -24,14 +28,14 @@ pub(crate) struct SLay {
 pub(crate) fn slay(k: &dyn Fn(i32) -> i32) -> SLay {
     let mut ranges = [NO_RECT; 3];
     for (i, r) in ranges.iter_mut().enumerate() {
-        *r = rc(k(STATS_W - 14 - 3 * 44 - 2 * 6 + i as i32 * 50), k(184), k(44), k(24));
+        *r = rc(k(COL_W - 14 - 3 * 44 - 2 * 6 + i as i32 * 50), k(128), k(44), k(24));
     }
     SLay { close: rc(k(STATS_W - 3 - 28), k(3), k(24), k(24)), ranges, title_h: k(30) }
 }
 
 /// The AI token card (x, y, width, height) and its bar-chart area (x, y, width, height).
 pub(crate) fn token_card(k: &dyn Fn(i32) -> i32) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
-    let (x, y, cw, ch) = (k(14), k(636), k(STATS_W) - 2 * k(14), k(84));
+    let (x, y, cw, ch) = (k(RIGHT + 14), k(170), k(COL_W) - 2 * k(14), k(84));
     ((x, y, cw, ch), (x + cw / 2 + k(8), y + k(8), cw / 2 - k(20), k(52)))
 }
 
@@ -134,6 +138,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     };
     let k = |v: i32| (v as f32 * sn.dpi).round() as i32;
     let (w, h) = (k(STATS_W), k(STATS_H));
+    let (w0, rcol) = (k(COL_W), k(RIGHT)); // a column, and where the right one starts
     let lay = slay(&k);
     let hover = STATS_HOVER.load(Relaxed);
 
@@ -166,7 +171,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
 
     // three headline cards
     let gap = k(8);
-    let cw = (w - 2 * k(14) - 2 * gap) / 3;
+    let cw = (w0 - 2 * k(14) - 2 * gap) / 3;
     let cards = [
         ("TODAY", format!("{}/{}", sn.today.0, sn.goal), format!("{} MIN FOCUSED", sn.today.1), TOMATO),
         ("STREAK", format!("{}D", sn.streak), format!("BEST EVER {}D", sn.best_streak), GREEN),
@@ -200,19 +205,19 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     .into_iter()
     .enumerate()
     {
-        let y = k(126) + i as i32 * k(26);
+        let y = k(42) + i as i32 * k(26);
         SetTextColor(dc, CREAM);
-        let mut r = rc(k(14), y, k(80), k(22));
+        let mut r = rc(rcol + k(14), y, k(80), k(22));
         text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER);
-        seg_bar(dc, k(96), y + k(5), w - k(96) - k(110), k(12), pct, col, k(2));
+        seg_bar(dc, rcol + k(96), y + k(5), w0 - k(96) - k(110), k(12), pct, col, k(2));
         SetTextColor(dc, col);
-        let mut r = rc(w - k(104), y, k(90), k(22));
+        let mut r = rc(rcol + w0 - k(104), y, k(90), k(22));
         text_at(dc, &val, &mut r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
     }
 
     // chart header with the range switch
     SetTextColor(dc, theme().accent);
-    let mut r = rc(k(14), k(184), k(250), k(24));
+    let mut r = rc(k(14), k(128), k(250), k(24));
     text_at(dc, "FOCUS SESSIONS PER DAY", &mut r, DT_SINGLELINE | DT_VCENTER);
     for (i, rect) in lay.ranges.iter().enumerate() {
         let active = i == sn.range;
@@ -226,7 +231,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     }
 
     // the bar chart, with a dashed line at the daily goal
-    let (cx0, cy0, cw2, ch2) = (k(14), k(214), w - k(28), k(136));
+    let (cx0, cy0, cw2, ch2) = (k(14), k(158), w0 - k(28), k(136));
     fill(dc, cx0, cy0, cw2, ch2, theme().panel_edge);
     fill(dc, cx0 + k(2), cy0 + k(2), cw2 - k(4), ch2 - k(4), theme().panel);
     let n = sn.days.len() as i32;
@@ -266,7 +271,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
         text_at(dc, ["S", "M", "T", "W", "T", "F", "S"][wd as usize], &mut r, DT_SINGLELINE | DT_CENTER);
     }
     SetTextColor(dc, theme().dim);
-    let mut r = rc(k(14), cy0 + ch2 + k(18), w - k(28), k(14));
+    let mut r = rc(k(14), cy0 + ch2 + k(18), w0 - k(28), k(14));
     text_at(dc, &format!("GREEN = GOAL MET ({} PER DAY)   RED = TODAY   DASHED = GOAL", sn.goal), &mut r, DT_SINGLELINE | DT_VCENTER);
 
     // all-time totals
@@ -276,7 +281,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     });
     let avg = if active > 0 { sessions as f32 / active as f32 } else { 0.0 };
     SelectObject(dc, f14);
-    let ty = k(386);
+    let ty = k(392);
     for (i, (label, val)) in [
         ("ALL TIME", format!("{} SESSIONS, {}H {:02}M", sessions, minutes / 60, minutes % 60)),
         ("ACTIVE DAYS", format!("{}   ({:.1} SESSIONS EACH)", active, avg)),
@@ -287,16 +292,16 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     {
         let y = ty + i as i32 * k(20);
         SetTextColor(dc, theme().dim);
-        let mut r = rc(k(14), y, k(120), k(20));
+        let mut r = rc(rcol + k(14), y, k(120), k(20));
         text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER);
         SetTextColor(dc, CREAM);
-        let mut r = rc(k(136), y, w - k(150), k(20));
+        let mut r = rc(rcol + k(136), y, w0 - k(150), k(20));
         text_at(dc, &val, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
 
     // when focus comes easiest, and how many rounds were seen through
     {
-        let (x, y, cw, ch) = (k(14), k(456), w - 2 * k(14), k(100));
+        let (x, y, cw, ch) = (k(14), k(340), w0 - 2 * k(14), k(100));
         fill(dc, x, y, cw, ch, TOMATO);
         fill(dc, x + k(2), y + k(2), cw - k(4), ch - k(4), theme().panel);
         let (done, stopped) = sn.rounds;
@@ -346,13 +351,13 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     }
 
     // data usage
-    let uw = (w - 2 * k(14) - gap) / 2;
+    let uw = (w0 - 2 * k(14) - gap) / 2;
     for (i, (label, rx, tx)) in [("DATA TODAY", sn.usage[0], sn.usage[1]), ("DATA THIS MONTH", sn.usage[2], sn.usage[3])]
         .into_iter()
         .enumerate()
     {
-        let x = k(14) + i as i32 * (uw + gap);
-        let y = k(566);
+        let x = rcol + k(14) + i as i32 * (uw + gap);
+        let y = k(100);
         fill(dc, x, y, uw, k(60), UP_BLUE);
         fill(dc, x + k(2), y + k(2), uw - k(4), k(56), theme().panel);
         SelectObject(dc, f12);
@@ -466,7 +471,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
 
     // screen time: the programs in front today, and the average over the chosen days
     {
-        let (x, y, cw, ch) = (k(14), k(730), w - 2 * k(14), k(114));
+        let (x, y, cw, ch) = (rcol + k(14), k(264), w0 - 2 * k(14), k(114));
         fill(dc, x, y, cw, ch, GREEN);
         fill(dc, x + k(2), y + k(2), cw - k(4), ch - k(4), theme().panel);
         let lw = cw / 3;
