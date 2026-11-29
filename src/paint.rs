@@ -160,6 +160,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         running: bool,
         done: u32,
         goal: u32,
+        calm: bool, // a running round in the calm style: only a small time bubble
     }
     let fs = {
         let s = ST.lock().unwrap();
@@ -185,6 +186,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             running: s.pomo_running,
             done: s.stats.today((local_now().0 / 1440) as u32).0,
             goal: s.stats.goal,
+            calm: presence::calm_round(&s),
         }
     };
     let (minimal, hover, pc, pet_size) = {
@@ -418,8 +420,35 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let mut focus_bubble_y: Option<i32> = None;
     // minimal mode folds the cards into a small clock until hovered; a bubble keeps them folded
     // so its buttons do not jump away from the mouse
-    let cards = fs.focus && !ms.open && (!minimal || (hover && bubble_h == 0));
-    if fs.focus && !ms.open && !cards {
+    let cards = fs.focus && !ms.open && ((!minimal && !fs.calm) || (hover && bubble_h == 0));
+    if fs.focus && !ms.open && !cards && fs.calm {
+        // a small speech bubble beside its head: minutes only, seconds in the last one
+        let accent = if fs.phase == 0 { TOMATO } else { GREEN };
+        let text = if fs.remain >= 60 { format!("{} MIN", fs.remain.div_ceil(60)) } else { format!("{}S", fs.remain) };
+        let label = if fs.phase == 0 { text } else { format!("BREAK {text}") };
+        let mut sz = SIZE { cx: 0, cy: 0 };
+        let wl: Vec<u16> = label.encode_utf16().collect();
+        GetTextExtentPoint32W(dc, wl.as_ptr(), wl.len() as i32, &mut sz);
+        let (pw, ph, b) = (sz.cx + u(16), u(22), u(1).max(1));
+        let tail = u(6);
+        let x = if flipx { cx + cw + tail } else { cx - tail - pw };
+        let y = cy + u(2);
+        fill(dc, x, y, pw, ph, theme().panel_edge);
+        fill(dc, x + b, y + b, pw - 2 * b, ph - 2 * b, theme().ink);
+        // the tail, in steps, pointing at the pet
+        for i in 0..3 {
+            let len = u(2) * (3 - i); // narrower on the way down
+            let tx = if flipx { x - len } else { x + pw };
+            fill(dc, tx, y + ph - u(9) + i * u(2), len, u(2), theme().panel_edge);
+        }
+        // how much of the round is gone, as a thin line along its bottom
+        let done = if fs.total == 0 { 0 } else { ((pw - 4 * b) as u64 * fs.total.saturating_sub(fs.remain) / fs.total) as i32 };
+        fill(dc, x + 2 * b, y + ph - 3 * b, done, b, accent);
+        SetTextColor(dc, accent);
+        let mut r = rc(x, y, pw, ph - b);
+        text_at(dc, &label, &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+        hover_rect = presence::union(hover_rect, rc(x - tail, y, pw + 2 * tail, ph));
+    } else if fs.focus && !ms.open && !cards {
         let (pw, ph) = (u(58), u(24));
         let x = if flipx { cx + cw + u(8) } else { cx - u(8) - pw };
         let y = cy + (ch - ph) / 2;

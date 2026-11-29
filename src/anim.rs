@@ -116,6 +116,7 @@ pub(crate) enum Clip {
     // at work
     Type,
     Think,
+    Read, // a focus round: reads, and looks up now and then
     // how the PC is doing
     Hot,
     Low,
@@ -135,7 +136,7 @@ pub(crate) const COMMON_MACHINE: &[Clip] = &[Clip::Look, Clip::Hop, Clip::Dance,
 /// The moves a pack may ask for by name.
 pub(crate) const ACTS: &[(&str, Clip)] = &[
     ("look", Clip::Look), ("wave", Clip::Wave), ("dance", Clip::Dance), ("hop", Clip::Hop), ("yawn", Clip::Yawn), ("sneeze", Clip::Sneeze), ("sit", Clip::Sit), ("spin", Clip::Spin),
-    ("groove", Clip::Groove), ("headbang", Clip::Headbang), ("disco", Clip::Disco), ("type", Clip::Type), ("think", Clip::Think), ("groom", Clip::Groom), ("wag", Clip::Wag),
+    ("groove", Clip::Groove), ("headbang", Clip::Headbang), ("disco", Clip::Disco), ("type", Clip::Type), ("think", Clip::Think), ("read", Clip::Read), ("groom", Clip::Groom), ("wag", Clip::Wag),
     ("pounce", Clip::Pounce), ("jiggle", Clip::Jiggle), ("phone", Clip::Phone), ("sip", Clip::Sip), ("backflip", Clip::Backflip), ("rev", Clip::Rev), ("drift", Clip::Drift),
     ("honk", Clip::Honk), ("glitch", Clip::Glitch), ("slide", Clip::Slide), ("roar", Clip::Roar), ("spook", Clip::Spook), ("loop", Clip::Loop), ("vanish", Clip::Vanish),
     ("float", Clip::Float), ("hops", Clip::Hops), ("tongue", Clip::Tongue), ("scan", Clip::Beam), ("wheelie", Clip::Wheelie),
@@ -162,6 +163,7 @@ impl Clip {
             Clip::Flying | Clip::Vault | Clip::Brace | Clip::Dangling | Clip::Warping => return None,
             Clip::SuperLand => 1.1,
             Clip::Type => 6.0,
+            Clip::Read => READ_LEN,
             Clip::Think => 3.6,
             Clip::Hot => 4.0,
             Clip::Low => 3.5,
@@ -245,6 +247,7 @@ pub(crate) enum Prop {
     Umbrella,
     Ball,
     Laptop(f32), // how brightly the screen flickers
+    Book(f32),   // how far a page is turned (0 = lying open)
 }
 
 /// One moment of one act.
@@ -358,6 +361,27 @@ fn arc(t: f32, t0: f32, len: f32) -> f32 {
     } else {
         0.0
     }
+}
+
+/// How long one reading lasts; a focus round that is longer simply starts it again.
+pub(crate) const READ_LEN: f32 = 3600.0;
+/// Every so long it looks up to see that you are still at it.
+const READ_CYCLE: f32 = 20.0;
+
+/// Where in its reading the pet is: (looking up 0..1, page turned 0..1, sitting down 0..1).
+/// Each part holds still most of the time, so nothing needs drawing between the moves.
+pub(crate) fn reading(t: f32) -> (f32, f32, f32) {
+    let c = t % READ_CYCLE;
+    let ramp = |from: f32, len: f32| ((c - from) / len).clamp(0.0, 1.0);
+    let up = ramp(12.0, 0.3) - ramp(13.8, 0.3);
+    let page = if (17.0..17.6).contains(&c) { ramp(17.0, 0.6) } else { 0.0 };
+    (up, page, (t / 0.8).min(1.0))
+}
+
+/// Is the reading pet moving right now (so it needs every frame)?
+pub(crate) fn read_moving(t: f32) -> bool {
+    let c = t % READ_CYCLE;
+    t < 0.9 || (11.9..12.4).contains(&c) || (13.7..14.2).contains(&c) || (16.9..17.7).contains(&c)
 }
 
 fn blinking(t: f32) -> bool {
@@ -841,6 +865,23 @@ pub(crate) fn sample(pet: &Pet, clip: Clip, t: f32, p: &Push) -> Rig {
                 r.dy += 0.25 * osc(t, 5.0).abs(); // hums along
             }
         }
+        Clip::Read => {
+            // sits down with a book; looks up at you now and then, turns a page now and then
+            let (up, page, sit) = reading(t);
+            r.crouch = sit;
+            r.legs = [(-1.2 * sit, 0.0), (1.2 * sit, 0.0)];
+            r.arms_front = true;
+            r.arms = [40.0, 40.0 + 6.0 * page];
+            r.prop = if sit > 0.5 { Prop::Book(page) } else { Prop::None };
+            r.head = (0.0, 0.5 - 0.6 * up);
+            r.eyes = if up > 0.5 { Eyes::Open } else { Eyes::Half };
+            r.look = 0.6 * (1.0 - up); // down at the book, then straight at you
+            if pet.arms.is_none() {
+                // no hands for a book: it just sits quietly and keeps an eye on you
+                r.crouch = 0.0;
+                r.prop = Prop::None;
+            }
+        }
         Clip::Think => {
             let e = ease(t, len, 0.4);
             r.arms_front = true;
@@ -1007,7 +1048,7 @@ mod tests {
         Clip::Fall, Clip::Land, Clip::Boing, Clip::Flinch, Clip::Dizzy, Clip::Angry, Clip::Eat, Clip::Look, Clip::Wave, Clip::Dance, Clip::Hop,
         Clip::Yawn, Clip::Sneeze, Clip::Sit, Clip::Spin, Clip::Hungry, Clip::Groom, Clip::Wag, Clip::Pounce, Clip::Jiggle, Clip::Phone, Clip::Sip,
         Clip::Backflip, Clip::Rev, Clip::Drift, Clip::Honk, Clip::Glitch, Clip::Slide, Clip::Roar, Clip::Spook, Clip::Loop, Clip::Vanish,
-        Clip::Float, Clip::Hops, Clip::Tongue, Clip::Beam, Clip::Wheelie, Clip::Groove, Clip::Headbang, Clip::Disco, Clip::Climb, Clip::Glide, Clip::Hot, Clip::Low, Clip::Charge, Clip::Type, Clip::Think,
+        Clip::Float, Clip::Hops, Clip::Tongue, Clip::Beam, Clip::Wheelie, Clip::Groove, Clip::Headbang, Clip::Disco, Clip::Climb, Clip::Glide, Clip::Hot, Clip::Low, Clip::Charge, Clip::Type, Clip::Think, Clip::Read,
         Clip::Blast, Clip::Soar, Clip::Flare, Clip::Punch, Clip::Storm, Clip::Stomp, Clip::Zap, Clip::Swing, Clip::Hang, Clip::Line, Clip::Portal, Clip::Levitate, Clip::Pulse, Clip::Fade, Clip::Shrink, Clip::Giant, Clip::Slice, Clip::Reach, Clip::Bloom, Clip::Lull, Clip::Doubles, Clip::Moonrise, Clip::BigFist, Clip::Kneel, Clip::Echo, Clip::Dash, Clip::Spikes,
         Clip::Bubble, Clip::Orbit, Clip::Blaze, Clip::Surf, Clip::Limbs, Clip::Lob, Clip::Flick, Clip::Swinging, Clip::Zipping, Clip::Hanging, Clip::Flying, Clip::Vault, Clip::Brace, Clip::Dangling, Clip::Warping, Clip::SuperLand,
     ];

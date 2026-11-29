@@ -39,6 +39,7 @@ pub(crate) struct State {
     pub coach: Coach,
     pub watch: Watch,
     pub nudge: nudge::Nudge,
+    pub focus_calm: bool,       // focus rounds: the pet reads and a small bubble keeps time
     pub nudge_on: bool,         // a word when a focus round drifts off to a distraction
     pub distract: Vec<String>,  // the user's own distracting programs
     pub screen: screentime::Usage,
@@ -375,6 +376,7 @@ pub(crate) static ST: Mutex<State> = Mutex::new(State {
     coach: Coach::new(),
     watch: Watch::new(),
     nudge: nudge::Nudge::new(),
+    focus_calm: true,
     nudge_on: true,
     distract: Vec::new(),
     screen: screentime::Usage::new(),

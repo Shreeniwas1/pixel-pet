@@ -1236,6 +1236,7 @@ fn key_of(r: &Rig, c: Clip, px: f32, body_w: f32, body_h: f32, hover: bool) -> u
         Prop::Ball => put(120.0),
         Prop::Umbrella => put(103.0),
         Prop::Laptop(v) => put(104.0 + v * 6.0),
+        Prop::Book(v) => put(130.0 + v * 8.0),
         Prop::None => {}
     }
     k
@@ -1246,7 +1247,10 @@ pub(crate) fn lively() -> bool {
     let s = ST.lock().unwrap();
     let b = &s.body;
     let still = b.mode == Mode::Rest && matches!(b.shown, Clip::Stand | Clip::Sleep | Clip::Tired | Clip::Sad);
-    !still || s.down || !b.parts.is_empty() || b.meal.is_some() || b.clip.is_some() || b.perch.is_some() || ball::BALL.lock().unwrap().out
+    // a reading pet holds still between looking up and turning a page
+    let reading = b.mode == Mode::Rest && b.clip == Some(Clip::Read) && !crate::anim::read_moving(b.t);
+    let acting = b.clip.is_some() && !reading;
+    !(still || reading) || s.down || !b.parts.is_empty() || b.meal.is_some() || acting || b.perch.is_some() || ball::BALL.lock().unwrap().out
 }
 
 /// The line that reaches out of the window right now.
@@ -1514,6 +1518,18 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
                 if s.body.clip.map_or(true, |c| DANCES.contains(&c)) {
                     s.body.start(Clip::Type);
                 }
+            }
+        }
+
+        // a calm focus round: it sits down with a book, and looks up now and then to see that
+        // you are at it; when the round is over it puts the book away
+        {
+            let reading = s.focus && s.focus_calm && s.pomo_running && s.pomo_phase == 0;
+            if s.body.clip == Some(Clip::Read) && !reading {
+                s.body.clip = None;
+                s.body.t = 0.0;
+            } else if reading && s.body.clip.is_none() && s.body.mode == Mode::Rest && s.body.meal.is_none() && grounded && !s.down && !s.menu && mood != Pose::Sleep {
+                s.body.start(Clip::Read);
             }
         }
 
@@ -1905,7 +1921,8 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
                 // spontaneous acts never outlive the moment they fit
                 if let Some(c) = s.body.clip {
                     let forced = matches!(c, Clip::Flinch | Clip::Dizzy | Clip::Angry | Clip::Eat | Clip::Land | Clip::SuperLand | Clip::Boing);
-                    if !forced && (mood == Pose::Sleep || (s.focus && s.pomo_running)) {
+                    // reading is the one act a focus round is for
+                    if !forced && (mood == Pose::Sleep || (s.focus && s.pomo_running && c != Clip::Read)) {
                         s.body.clip = None;
                     }
                 }

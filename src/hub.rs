@@ -78,7 +78,7 @@ pub(crate) const PAGE_GROUP: u8 = 21;
 
 /// How many setting numbers there are, and the ones not in use.
 #[cfg(test)]
-const SETTINGS: usize = 50;
+const SETTINGS: usize = 51;
 #[cfg(test)]
 const RETIRED: &[usize] = &[35];
 
@@ -108,7 +108,7 @@ pub(crate) const GROUP_ROW: i32 = 42;
 pub(crate) const OPTION_GROUPS: &[(&str, &str, &[usize])] = &[
     ("SHOW", "", &[18, 1, 2, 19, 36, 13, 14, 49, 0, 46, 27]), // download, upload, bits, CPU and memory, now playing, AI tokens, cache reads, screen time, facts, fact topics, chatter
     ("THEME, SIZE, SEASONS", "", &[16, 6, 17, 9, 39, 40, 41]), // theme, size, opacity, position, seasons, the south, birthday
-    ("TIMER, BREAKS, QUIET", "", &[8, 7, 47, 48, 3, 4, 42, 43, 44]), // pomodoro, daily goal, nudge when distracted, this app distracts me, break coach, system alerts, do not disturb, in focus rounds, in meetings
+    ("TIMER, BREAKS, QUIET", "", &[8, 7, 50, 47, 48, 3, 4, 42, 43, 44]), // pomodoro, daily goal, calm focus, nudge when distracted, this app distracts me, break coach, system alerts, do not disturb, in focus rounds, in meetings
     ("BEHAVIOUR", "WALKING, TRICKS, SOUNDS, SLEEP", &[12, 22, 23, 24, 25, 33]), // wander, tricks, gravity, left click, sleep, sounds
     ("WHERE IT GOES", "MONITORS, WINDOWS, ON TOP", &[28, 34, 20, 21]), // visit monitors, walk on windows, always on top, click through
     ("REACTIONS", "MUSIC, CODING, DOWNLOADS, YOUR PC", &[26, 32, 45, 31]), // dance, coding buddy, downloads and copies, react to the PC
@@ -121,7 +121,7 @@ pub(crate) const OPTION_GROUPS: &[(&str, &str, &[usize])] = &[
 pub(crate) const OPTION_GROUPS: &[(&str, &str, &[usize])] = &[
     ("SHOW", "", &[18, 1, 2, 19, 36, 13, 14, 49, 0, 46, 27]), // download, upload, bits, CPU and memory, now playing, AI tokens, cache reads, screen time, facts, fact topics, chatter
     ("THEME, SIZE, SEASONS", "", &[16, 6, 17, 9, 39, 40, 41]), // theme, size, opacity, position, seasons, the south, birthday
-    ("TIMER, BREAKS, QUIET", "", &[8, 7, 47, 48, 3, 4, 42, 43, 44]), // pomodoro, daily goal, nudge when distracted, this app distracts me, break coach, system alerts, do not disturb, in focus rounds, in meetings
+    ("TIMER, BREAKS, QUIET", "", &[8, 7, 50, 47, 48, 3, 4, 42, 43, 44]), // pomodoro, daily goal, calm focus, nudge when distracted, this app distracts me, break coach, system alerts, do not disturb, in focus rounds, in meetings
     ("BEHAVIOUR", "WALKING, TRICKS, SOUNDS, SLEEP", &[12, 22, 23, 24, 25, 33]), // wander, tricks, gravity, left click, sleep, sounds
     ("WHERE IT GOES", "MONITORS, WINDOWS, ON TOP", &[28, 34, 20, 21]), // visit monitors, walk on windows, always on top, click through
     ("REACTIONS", "MUSIC, CODING, DOWNLOADS, YOUR PC", &[26, 32, 45, 31]), // dance, coding buddy, downloads, react to the PC
@@ -465,7 +465,7 @@ pub(crate) unsafe fn hub_view() -> HubView {
             opacity: s.opacity,
             flags: [s.facts_on, s.show_up, s.bits, s.care_on, s.sys_on, s.dnd_on, s.walk_on, s.tokens_on, s.cache_on, s.autostart, s.show_speed, s.show_pc, s.on_top, s.through, s.tricks_on, s.gravity],
             click_hits: s.click_hits,
-            more: vec![s.dance_on, s.talk_on, s.visit_on, rules::is_listed(&s.hide_for, &s.last_app), s.shortcut, s.react_on, s.buddy_on, s.sound_on, s.perch_on, true, s.show_now, /* 37 to 46 are not kept here */ false, false, false, false, false, false, false, false, false, false, s.nudge_on, rules::is_listed(&s.distract, &s.last_app), s.screen_on],
+            more: vec![s.dance_on, s.talk_on, s.visit_on, rules::is_listed(&s.hide_for, &s.last_app), s.shortcut, s.react_on, s.buddy_on, s.sound_on, s.perch_on, true, s.show_now, /* 37 to 46 are not kept here */ false, false, false, false, false, false, false, false, false, false, s.nudge_on, rules::is_listed(&s.distract, &s.last_app), s.screen_on, s.focus_calm],
             now: media::NOW.lock().unwrap().clone(),
             launch: s.launch.clone(),
             friend: s.friend,
@@ -995,6 +995,7 @@ pub(crate) unsafe fn draw_hub(dc: HDC, art: &mut Surface, scale: f32, ox: i32, b
                     ("NUDGE WHEN DISTRACTED", more(47), String::new()),
                     (&distract_label, more(48), String::new()),
                     ("SCREEN TIME", more(49), String::new()),
+                    ("CALM FOCUS (PET READS)", more(50), String::new()),
                 ];
                 let rh = u(OPT_ROW);
                 for (n, i) in group_rows(ms.page).map_or(&[][..], |(_, _, rows)| rows).iter().enumerate() {

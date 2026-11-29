@@ -27,7 +27,8 @@ unsafe fn apply_opacity(hwnd: HWND) {
         if previewing {
             OPACITY_PREVIEW.fetch_sub(1, Relaxed);
         }
-        if !previewing && (s.menu || s.alert.is_some() || s.msg_left > 0 || s.fact_left > 0 || s.focus) {
+        let loud_focus = s.focus && !(s.focus_calm && s.pomo_running && !s.hover);
+        if !previewing && (s.menu || s.alert.is_some() || s.msg_left > 0 || s.fact_left > 0 || loud_focus) {
             255
         } else {
             (OPACITIES[s.opacity.min(OPACITIES.len() - 1)] * 255 / 100) as i32

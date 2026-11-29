@@ -10,7 +10,7 @@ Free and open source. One 1.8 MB exe, no installer, no account, no telemetry.
 ## What it does
 
 - **Smart tasks.** Type like you talk: `call mom tomorrow 5pm`, `stretch in 45m`, `standup weekdays 9:30`, `team sync every monday 10am`.
-- **Focus timer.** Pomodoro presets, a daily goal, streaks and a weekly recap. The stats show your best time of day to focus and how many rounds you saw through.
+- **Focus timer.** Pomodoro presets, a daily goal, streaks and a weekly recap. While a round runs the pet sits down with a book and looks up now and then to see that you are at it, and a small bubble beside it says how many minutes are left; hover it for the full timer and your tasks (Settings, Timer, breaks, quiet: Calm focus). The stats show your best time of day to focus and how many rounds you saw through.
 - **Distraction nudge.** Drift off to YouTube, Reddit, X or an app you name during a focus round and, after twenty seconds, the pet reminds you how much of the round is left.
 - **Do not disturb.** For half an hour, an hour, two, or until the morning, and by itself in focus rounds and meetings: the pet keeps its own words for later, and your tasks and meetings still come.
 - **Screen time.** Which programs you had in front today and for how long, with the average per day, in the Stats window. Time away from the keyboard does not count.
