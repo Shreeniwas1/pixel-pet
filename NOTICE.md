@@ -4,6 +4,9 @@ Pixel Pet is Copyright (c) 2026 Shreeniwas (Shreeniwas1) and Veer Pratap Singh (
 Public License v3.0 or later (see `LICENSE`). The pixel art is licensed under CC BY 4.0 (see
 `LICENSE-ART.md`).
 
+Every contributor keeps the copyright in their own contributions and licenses them under these same
+terms (GPL-3.0-or-later for code, CC BY 4.0 for art).
+
 Pixel Pet is original work. All bundled content (`data/facts.txt` and the pixel art) was written
 or drawn for this project. All
 dependencies below are MIT or Apache-2.0, which are compatible with the GPL.
