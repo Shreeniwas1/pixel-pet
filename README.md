@@ -25,6 +25,18 @@ Free and open source. One small program, no installer, no account, no telemetry.
 
 </div>
 
+## New in 1.0.5
+
+- **Throws come down smoothly.** The pet no longer jumps partway down after you throw it.
+- **Food is never lost in mid-air.** Food given while the pet is flying is served once it lands, and food beside
+  the pet stays where it was when you throw the pet.
+- **Stats fits its window.** No more cut-off right side after a move to another monitor. Resize it from any edge or
+  corner; made tall and narrow it turns to one column, and it remembers its size.
+- **Updates in Settings.** A card at the top of Settings shows your version, checks for a new one, and turns green
+  when an update is ready.
+- **A click opens the hub.** Left click now opens the pet's hub. Hitting is still there under Settings > Behaviour >
+  Left click, and kept if you had it on.
+
 ## New in 1.0.4
 
 - **Feed it from your mouse.** Press `Ctrl+Alt+E` and the food falls from the pointer. The pet runs over and
@@ -176,7 +188,7 @@ All of them can be changed under **Settings > Keys and startup > Shortcut keys**
 | `Ctrl+Alt+S` | stats window |
 | `Ctrl+Alt+M` | minimal mode |
 | `Ctrl+Alt+H` | hide or show the pet |
-| `Ctrl+Alt+P` | pet hub (or right-click the pet) |
+| `Ctrl+Alt+P` | pet hub (or click the pet) |
 | `Ctrl+Alt+E` | drop food from the mouse pointer |
 | `Ctrl+Alt+K` | calculator |
 | `Ctrl+Alt+N` | notes |
