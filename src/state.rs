@@ -36,6 +36,7 @@ pub(crate) struct State {
     pub intro: u8,        // first-run tour step (intro::DONE when finished)
     pub intro_wait: u32,  // ticks before the next step
     pub stats_range: usize, // stats window chart: 0 = 7 days, 1 = 14, 2 = 30
+    pub stats_page: u8,     // stats window: 0 = overview, 1 = history
     pub coach: Coach,
     pub watch: Watch,
     pub nudge: nudge::Nudge,
@@ -399,6 +400,7 @@ pub(crate) static ST: Mutex<State> = Mutex::new(State {
     intro: 0,
     intro_wait: 6,
     stats_range: 0,
+    stats_page: 0,
     coach: Coach::new(),
     watch: Watch::new(),
     nudge: nudge::Nudge::new(),

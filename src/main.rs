@@ -22,6 +22,7 @@ mod friend;
 mod gallery;
 mod garden;
 mod gfx;
+mod history;
 mod hub;
 mod hush;
 mod instance;

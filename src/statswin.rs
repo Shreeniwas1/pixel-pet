@@ -46,6 +46,7 @@ pub(crate) fn scaler(z: f32) -> impl Fn(i32) -> i32 {
 pub(crate) struct SLay {
     pub close: RECT,
     pub ranges: [RECT; 3],
+    pub tabs: [RECT; 2], // OVERVIEW and HISTORY, in the title bar
     pub title_h: i32,
     /// x and width of the left column (focus) and the right one (you and your PC), in layout
     /// units; in one column both are the same.
@@ -54,6 +55,16 @@ pub(crate) struct SLay {
     /// How far down the right-hand cards sit from where they are in two columns.
     pub down: i32,
 }
+
+/// Does a press here drag the window? The title bar does, except its buttons: the close button and
+/// the tabs (a press that drags never reaches the window as a click).
+pub(crate) fn drags(l: &SLay, x: i32, y: i32) -> bool {
+    let button = contains(&l.close, x, y) || l.tabs.iter().any(|t| contains(t, x, y));
+    y < l.title_h && !button
+}
+
+/// The pages and their tabs.
+pub(crate) const PAGES: [&str; 2] = ["OVERVIEW", "HISTORY"];
 
 pub(crate) fn slay(k: &dyn Fn(i32) -> i32, f: Fit) -> SLay {
     let (left, right, down) = if f.wide {
@@ -66,7 +77,8 @@ pub(crate) fn slay(k: &dyn Fn(i32) -> i32, f: Fit) -> SLay {
     for (i, r) in ranges.iter_mut().enumerate() {
         *r = rc(k(left.0 + left.1 - 3 * 44 - 2 * 6 + i as i32 * 50), k(128), k(44), k(24));
     }
-    SLay { close: rc(k(f.lw - 3 - 28), k(3), k(24), k(24)), ranges, title_h: k(30), left, right, down }
+    let tabs = [rc(k(150), k(4), k(100), k(23)), rc(k(256), k(4), k(100), k(23))];
+    SLay { close: rc(k(f.lw - 3 - 28), k(3), k(24), k(24)), ranges, tabs, title_h: k(30), left, right, down }
 }
 
 /// The AI token card (x, y, width, height) and its bar-chart area (x, y, width, height).
@@ -84,7 +96,7 @@ pub(crate) fn token_bar_slots(k: &dyn Fn(i32) -> i32, l: &SLay, n: usize) -> Vec
     (0..nn).map(|i| (gx + i * (bw + gap), bw)).collect()
 }
 
-/// What the mouse is over: 10 = close, 20..=22 = range buttons, 100.. = a token bar
+/// What the mouse is over: 10 = close, 20..=22 = range buttons, 30..=31 = the tabs, 100.. = a token bar
 /// (`bars` is how many are drawn, 0 when the card shows none), -1 = nothing.
 pub(crate) fn stats_hit(k: &dyn Fn(i32) -> i32, l: &SLay, x: i32, y: i32, bars: usize) -> i32 {
     if bars > 0 {
@@ -103,6 +115,11 @@ pub(crate) fn stats_hit(k: &dyn Fn(i32) -> i32, l: &SLay, x: i32, y: i32, bars: 
     }
     if contains(&l.close, x, y) {
         return 10;
+    }
+    for (i, r) in l.tabs.iter().enumerate() {
+        if contains(r, x, y) {
+            return 30 + i as i32;
+        }
     }
     for (i, r) in l.ranges.iter().enumerate() {
         if contains(r, x, y) {
@@ -152,6 +169,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
         screen_on: bool,
         apps: Vec<(String, u32)>,
         span: (u32, u32),
+        page: u8,
     }
     let sn = {
         let s = ST.lock().unwrap();
@@ -179,6 +197,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
             screen_on: s.screen_on,
             apps: s.screen.top(day, 1),
             span: s.screen.total(day, RANGES[s.stats_range].0),
+            page: s.stats_page,
         }
     };
     let (w, h, f) = view(hwnd);
@@ -208,8 +227,18 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
 
     // title bar + close button
     SetTextColor(dc, theme().ink);
-    let mut tr = rc(k(14), 0, k(300), lay.title_h);
+    let mut tr = rc(k(14), 0, k(130), lay.title_h);
     text_at(dc, "PIXEL STATS", &mut tr, DT_SINGLELINE | DT_VCENTER);
+    SelectObject(dc, f12);
+    for (i, (t, name)) in lay.tabs.iter().zip(PAGES).enumerate() {
+        let on = sn.page as usize == i;
+        let hot = hover == 30 + i as i32;
+        fill(dc, t.left, t.top, t.right - t.left, t.bottom - t.top, if on { theme().ink } else if hot { CREAM } else { theme().accent });
+        SetTextColor(dc, if on { theme().accent } else { theme().ink });
+        let mut r = *t;
+        text_at(dc, name, &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    }
+    SelectObject(dc, f14);
     let c = &lay.close;
     fill(dc, c.left, c.top, c.right - c.left, c.bottom - c.top, if hover == 10 { CREAM } else { theme().ink });
     let cp = k(2);
@@ -217,356 +246,360 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     sprite(dc, &cross, c.left + (c.right - c.left - 7 * cp) / 2, c.top + (c.bottom - c.top - 7 * cp) / 2, cp,
         &|ch| (ch == b'X').then_some(if hover == 10 { theme().ink } else { theme().accent }));
 
-    // three headline cards
-    let gap = k(8);
-    let cw = (lw - 2 * gap) / 3;
-    let cards = [
-        ("TODAY", format!("{}/{}", sn.today.0, sn.goal), format!("{} MIN FOCUSED", sn.today.1), TOMATO),
-        ("STREAK", format!("{}D", sn.streak), format!("BEST EVER {}D", sn.best_streak), GREEN),
-        ("THIS WEEK", format!("{}", sn.week.0), format!("{}H {:02}M FOCUSED", sn.week.1 / 60, sn.week.1 % 60), UP_BLUE),
-    ];
-    for (i, (label, value, sub, accent)) in cards.into_iter().enumerate() {
-        let x = lx + i as i32 * (cw + gap);
-        let y = k(42);
-        fill(dc, x, y, cw, k(76), accent);
-        fill(dc, x + k(2), y + k(2), cw - k(4), k(72), theme().panel);
-        SelectObject(dc, f12);
-        SetTextColor(dc, theme().dim);
-        let mut r = rc(x + k(10), y + k(6), cw - k(14), k(16));
-        text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER);
-        SelectObject(dc, f26);
-        SetTextColor(dc, accent);
-        let mut r = rc(x + k(10), y + k(22), cw - k(14), k(32));
-        text_at(dc, &value, &mut r, DT_SINGLELINE | DT_VCENTER);
-        SelectObject(dc, f12);
-        SetTextColor(dc, theme().hint);
-        let mut r = rc(x + k(10), y + k(54), cw - k(14), k(16));
-        text_at(dc, &sub, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    }
-
-    // mood and energy
-    SelectObject(dc, f14);
-    for (i, (label, pct, col, val)) in [
-        ("MOOD", sn.happy, PINK, sn.mood.to_uppercase()),
-        ("ENERGY", sn.energy, UP_BLUE, format!("{:.0}%", sn.energy)),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let y = ry(42) + i as i32 * k(26);
-        SetTextColor(dc, CREAM);
-        let mut r = rc(qx, y, k(80), k(22));
-        text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER);
-        seg_bar(dc, qx + k(82), y + k(5), qw - k(82) - k(96), k(12), pct, col, k(2));
-        SetTextColor(dc, col);
-        let mut r = rc(qx + qw - k(90), y, k(90), k(22));
-        text_at(dc, &val, &mut r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
-    }
-
-    // chart header with the range switch
-    SetTextColor(dc, theme().accent);
-    let mut r = rc(lx, k(128), k(250), k(24));
-    text_at(dc, "FOCUS SESSIONS PER DAY", &mut r, DT_SINGLELINE | DT_VCENTER);
-    for (i, rect) in lay.ranges.iter().enumerate() {
-        let active = i == sn.range;
-        let hot = hover == 20 + i as i32;
-        fill(dc, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, if active { GREEN } else { theme().panel_edge });
-        fill(dc, rect.left + k(2), rect.top + k(2), rect.right - rect.left - k(4), rect.bottom - rect.top - k(4),
-            if active { theme().ink } else if hot { theme().panel_light } else { theme().panel });
-        SetTextColor(dc, if active { GREEN } else { CREAM });
-        let mut rr = *rect;
-        text_at(dc, RANGES[i].1, &mut rr, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-    }
-
-    // the bar chart, with a dashed line at the daily goal
-    let (cx0, cy0, cw2, ch2) = (lx, k(158), lw, k(136));
-    fill(dc, cx0, cy0, cw2, ch2, theme().panel_edge);
-    fill(dc, cx0 + k(2), cy0 + k(2), cw2 - k(4), ch2 - k(4), theme().panel);
-    let n = sn.days.len() as i32;
-    let pad = k(8);
-    let bgap = if n <= 7 { k(12) } else if n <= 14 { k(6) } else { k(2) };
-    let bw = ((cw2 - 2 * pad - (n - 1) * bgap) / n).max(2);
-    let top_pad = k(18); // room for the value labels
-    let plot_h = ch2 - top_pad - k(8);
-    let base_y = cy0 + ch2 - k(8);
-    let peak = sn.days.iter().copied().max().unwrap_or(0).max(sn.goal).max(1);
-    let goal_y = base_y - (plot_h as f32 * sn.goal as f32 / peak as f32).round() as i32;
-    let mut dx = cx0 + k(2) + k(4);
-    while dx < cx0 + cw2 - k(6) {
-        fill(dc, dx, goal_y, k(4), 1.max(k(1)), ALERT_ORANGE);
-        dx += k(8);
-    }
-    SelectObject(dc, f12);
-    for (i, v) in sn.days.iter().enumerate() {
-        let bx = cx0 + pad + i as i32 * (bw + bgap);
-        let bh = (plot_h as f32 * *v as f32 / peak as f32).round() as i32;
-        let today = i as i32 == n - 1;
-        let col = if today { TOMATO } else if *v >= sn.goal { GREEN } else { UP_BLUE };
-        if bh > 0 {
-            fill(dc, bx, base_y - bh, bw, bh, col);
-            if n <= 14 {
-                SetTextColor(dc, col);
-                let mut r = rc(bx - k(6), base_y - bh - k(15), bw + k(12), k(14));
-                text_at(dc, &v.to_string(), &mut r, DT_SINGLELINE | DT_CENTER);
-            }
-        } else {
-            fill(dc, bx, base_y - 1.max(k(1)), bw, 1.max(k(1)), theme().panel_light);
+    if sn.page == 1 {
+        crate::history::draw(dc, &k, &lay, (f14, f12, f26), hover);
+    } else {
+        // three headline cards
+        let gap = k(8);
+        let cw = (lw - 2 * gap) / 3;
+        let cards = [
+            ("TODAY", format!("{}/{}", sn.today.0, sn.goal), format!("{} MIN FOCUSED", sn.today.1), TOMATO),
+            ("STREAK", format!("{}D", sn.streak), format!("BEST EVER {}D", sn.best_streak), GREEN),
+            ("THIS WEEK", format!("{}", sn.week.0), format!("{}H {:02}M FOCUSED", sn.week.1 / 60, sn.week.1 % 60), UP_BLUE),
+        ];
+        for (i, (label, value, sub, accent)) in cards.into_iter().enumerate() {
+            let x = lx + i as i32 * (cw + gap);
+            let y = k(42);
+            fill(dc, x, y, cw, k(76), accent);
+            fill(dc, x + k(2), y + k(2), cw - k(4), k(72), theme().panel);
+            SelectObject(dc, f12);
+            SetTextColor(dc, theme().dim);
+            let mut r = rc(x + k(10), y + k(6), cw - k(14), k(16));
+            text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER);
+            SelectObject(dc, f26);
+            SetTextColor(dc, accent);
+            let mut r = rc(x + k(10), y + k(22), cw - k(14), k(32));
+            text_at(dc, &value, &mut r, DT_SINGLELINE | DT_VCENTER);
+            SelectObject(dc, f12);
+            SetTextColor(dc, theme().hint);
+            let mut r = rc(x + k(10), y + k(54), cw - k(14), k(16));
+            text_at(dc, &sub, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         }
-        // weekday initial under the bar
-        let wd = (sn.day + i as u32 + 4 + 7 * 5 - (n as u32 - 1)) % 7;
-        SetTextColor(dc, if today { TOMATO } else { theme().dim });
-        let mut r = rc(bx - k(3), cy0 + ch2 + k(2), bw + k(6), k(14));
-        text_at(dc, ["S", "M", "T", "W", "T", "F", "S"][wd as usize], &mut r, DT_SINGLELINE | DT_CENTER);
-    }
-    SetTextColor(dc, theme().dim);
-    let mut r = rc(lx, cy0 + ch2 + k(18), lw, k(14));
-    text_at(dc, &format!("GREEN = GOAL MET ({} PER DAY)   RED = TODAY   DASHED = GOAL", sn.goal), &mut r, DT_SINGLELINE | DT_VCENTER);
 
-    // all-time totals
-    let (sessions, minutes, active, best) = sn.totals;
-    let best_txt = best.map_or("-".to_string(), |(d, n)| {
-        format!("{} ({} SESSIONS)", ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][((d + 4) % 7) as usize], n)
-    });
-    let avg = if active > 0 { sessions as f32 / active as f32 } else { 0.0 };
-    SelectObject(dc, f14);
-    let ty = ry(392);
-    for (i, (label, val)) in [
-        ("ALL TIME", format!("{} SESSIONS, {}H {:02}M", sessions, minutes / 60, minutes % 60)),
-        ("ACTIVE DAYS", format!("{}   ({:.1} SESSIONS EACH)", active, avg)),
-        ("BEST DAY", best_txt),
-        ("MINDFUL", format!("{} MIN TODAY, {}H {:02}M IN ALL", sn.mindful.0, sn.mindful.1 / 60, sn.mindful.1 % 60)),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let y = ty + i as i32 * k(20);
-        SetTextColor(dc, theme().dim);
-        let mut r = rc(qx, y, k(120), k(20));
-        text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER);
-        SetTextColor(dc, CREAM);
-        let mut r = rc(qx + k(122), y, qw - k(122), k(20));
-        text_at(dc, &val, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    }
-
-    // when focus comes easiest, and how many rounds were seen through
-    {
-        let (x, y, cw, ch) = (lx, k(340), lw, k(100));
-        fill(dc, x, y, cw, ch, TOMATO);
-        fill(dc, x + k(2), y + k(2), cw - k(4), ch - k(4), theme().panel);
-        let (done, stopped) = sn.rounds;
-        let begun = done + stopped;
-        let half = (cw - k(20)) / 2;
-        for (i, (label, value, sub)) in [
-            ("BEST TIME TO FOCUS".to_string(), sn.best.map_or("-".to_string(), |h| format!("{h}:00-{}:00", (h + 2) % 24)), "FROM ALL YOUR FINISHED ROUNDS".to_string()),
-            (format!("ROUNDS FINISHED  {}", RANGES[sn.range].1), if begun == 0 { "-".to_string() } else { format!("{}%", done * 100 / begun) }, format!("{done} OF {begun}, {stopped} STOPPED EARLY")),
+        // mood and energy
+        SelectObject(dc, f14);
+        for (i, (label, pct, col, val)) in [
+            ("MOOD", sn.happy, PINK, sn.mood.to_uppercase()),
+            ("ENERGY", sn.energy, UP_BLUE, format!("{:.0}%", sn.energy)),
         ]
         .into_iter()
         .enumerate()
         {
-            let lx = x + k(10) + i as i32 * (half + k(10));
-            SelectObject(dc, f12);
-            SetTextColor(dc, theme().dim);
-            let mut r = rc(lx, y + k(5), half, k(16));
-            text_at(dc, &label, &mut r, DT_SINGLELINE | DT_VCENTER);
-            SelectObject(dc, f26);
-            SetTextColor(dc, if i == 0 { TOMATO } else { GREEN });
-            let mut r = rc(lx, y + k(19), half, k(28));
-            text_at(dc, &value, &mut r, DT_SINGLELINE | DT_VCENTER);
-            SelectObject(dc, f12);
-            SetTextColor(dc, theme().hint);
-            let mut r = rc(lx, y + k(46), half, k(14));
-            text_at(dc, &sub, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            let y = ry(42) + i as i32 * k(26);
+            SetTextColor(dc, CREAM);
+            let mut r = rc(qx, y, k(80), k(22));
+            text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER);
+            seg_bar(dc, qx + k(82), y + k(5), qw - k(82) - k(96), k(12), pct, col, k(2));
+            SetTextColor(dc, col);
+            let mut r = rc(qx + qw - k(90), y, k(90), k(22));
+            text_at(dc, &val, &mut r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
         }
-        // the minutes in each hour of the day, the best two in red
-        let (gx, gy, gw, gh) = (x + k(10), y + k(64), cw - k(20), k(18));
-        let bgap = k(2);
-        let bw = ((gw - 23 * bgap) / 24).max(1);
-        let peak = sn.hours.iter().copied().max().unwrap_or(0).max(1);
-        for (hour, m) in sn.hours.iter().enumerate() {
-            let bx = gx + hour as i32 * (bw + bgap);
-            let best = sn.best.is_some_and(|b| hour as u32 == b || hour as u32 == (b + 1) % 24);
-            let bh = (gh as f32 * *m as f32 / peak as f32).round() as i32;
-            if bh > 0 {
-                fill(dc, bx, gy + gh - bh, bw, bh, if best { TOMATO } else { UP_BLUE });
-            } else {
-                fill(dc, bx, gy + gh - 1.max(k(1)), bw, 1.max(k(1)), theme().panel_light);
-            }
-            if hour % 6 == 0 {
-                SetTextColor(dc, theme().dim);
-                let mut r = rc(bx - k(6), gy + gh + k(1), bw + k(12), k(13));
-                text_at(dc, &hour.to_string(), &mut r, DT_SINGLELINE | DT_CENTER);
-            }
-        }
-    }
 
-    // data usage
-    let uw = (qw - gap) / 2;
-    for (i, (label, rx, tx)) in [("DATA TODAY", sn.usage[0], sn.usage[1]), ("DATA THIS MONTH", sn.usage[2], sn.usage[3])]
+        // chart header with the range switch
+        SetTextColor(dc, theme().accent);
+        let mut r = rc(lx, k(128), k(250), k(24));
+        text_at(dc, "FOCUS SESSIONS PER DAY", &mut r, DT_SINGLELINE | DT_VCENTER);
+        for (i, rect) in lay.ranges.iter().enumerate() {
+            let active = i == sn.range;
+            let hot = hover == 20 + i as i32;
+            fill(dc, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, if active { GREEN } else { theme().panel_edge });
+            fill(dc, rect.left + k(2), rect.top + k(2), rect.right - rect.left - k(4), rect.bottom - rect.top - k(4),
+                if active { theme().ink } else if hot { theme().panel_light } else { theme().panel });
+            SetTextColor(dc, if active { GREEN } else { CREAM });
+            let mut rr = *rect;
+            text_at(dc, RANGES[i].1, &mut rr, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+        }
+
+        // the bar chart, with a dashed line at the daily goal
+        let (cx0, cy0, cw2, ch2) = (lx, k(158), lw, k(136));
+        fill(dc, cx0, cy0, cw2, ch2, theme().panel_edge);
+        fill(dc, cx0 + k(2), cy0 + k(2), cw2 - k(4), ch2 - k(4), theme().panel);
+        let n = sn.days.len() as i32;
+        let pad = k(8);
+        let bgap = if n <= 7 { k(12) } else if n <= 14 { k(6) } else { k(2) };
+        let bw = ((cw2 - 2 * pad - (n - 1) * bgap) / n).max(2);
+        let top_pad = k(18); // room for the value labels
+        let plot_h = ch2 - top_pad - k(8);
+        let base_y = cy0 + ch2 - k(8);
+        let peak = sn.days.iter().copied().max().unwrap_or(0).max(sn.goal).max(1);
+        let goal_y = base_y - (plot_h as f32 * sn.goal as f32 / peak as f32).round() as i32;
+        let mut dx = cx0 + k(2) + k(4);
+        while dx < cx0 + cw2 - k(6) {
+            fill(dc, dx, goal_y, k(4), 1.max(k(1)), ALERT_ORANGE);
+            dx += k(8);
+        }
+        SelectObject(dc, f12);
+        for (i, v) in sn.days.iter().enumerate() {
+            let bx = cx0 + pad + i as i32 * (bw + bgap);
+            let bh = (plot_h as f32 * *v as f32 / peak as f32).round() as i32;
+            let today = i as i32 == n - 1;
+            let col = if today { TOMATO } else if *v >= sn.goal { GREEN } else { UP_BLUE };
+            if bh > 0 {
+                fill(dc, bx, base_y - bh, bw, bh, col);
+                if n <= 14 {
+                    SetTextColor(dc, col);
+                    let mut r = rc(bx - k(6), base_y - bh - k(15), bw + k(12), k(14));
+                    text_at(dc, &v.to_string(), &mut r, DT_SINGLELINE | DT_CENTER);
+                }
+            } else {
+                fill(dc, bx, base_y - 1.max(k(1)), bw, 1.max(k(1)), theme().panel_light);
+            }
+            // weekday initial under the bar
+            let wd = (sn.day + i as u32 + 4 + 7 * 5 - (n as u32 - 1)) % 7;
+            SetTextColor(dc, if today { TOMATO } else { theme().dim });
+            let mut r = rc(bx - k(3), cy0 + ch2 + k(2), bw + k(6), k(14));
+            text_at(dc, ["S", "M", "T", "W", "T", "F", "S"][wd as usize], &mut r, DT_SINGLELINE | DT_CENTER);
+        }
+        SetTextColor(dc, theme().dim);
+        let mut r = rc(lx, cy0 + ch2 + k(18), lw, k(14));
+        text_at(dc, &format!("GREEN = GOAL MET ({} PER DAY)   RED = TODAY   DASHED = GOAL", sn.goal), &mut r, DT_SINGLELINE | DT_VCENTER);
+
+        // all-time totals
+        let (sessions, minutes, active, best) = sn.totals;
+        let best_txt = best.map_or("-".to_string(), |(d, n)| {
+            format!("{} ({} SESSIONS)", ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][((d + 4) % 7) as usize], n)
+        });
+        let avg = if active > 0 { sessions as f32 / active as f32 } else { 0.0 };
+        SelectObject(dc, f14);
+        let ty = ry(392);
+        for (i, (label, val)) in [
+            ("ALL TIME", format!("{} SESSIONS, {}H {:02}M", sessions, minutes / 60, minutes % 60)),
+            ("ACTIVE DAYS", format!("{}   ({:.1} SESSIONS EACH)", active, avg)),
+            ("BEST DAY", best_txt),
+            ("MINDFUL", format!("{} MIN TODAY, {}H {:02}M IN ALL", sn.mindful.0, sn.mindful.1 / 60, sn.mindful.1 % 60)),
+        ]
         .into_iter()
         .enumerate()
-    {
-        let x = qx + i as i32 * (uw + gap);
-        let y = ry(100);
-        fill(dc, x, y, uw, k(60), UP_BLUE);
-        fill(dc, x + k(2), y + k(2), uw - k(4), k(56), theme().panel);
-        SelectObject(dc, f12);
-        SetTextColor(dc, theme().dim);
-        let mut r = rc(x + k(10), y + k(5), uw - k(14), k(16));
-        text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER);
-        SelectObject(dc, f14);
-        SetTextColor(dc, GREEN);
-        let mut r = rc(x + k(10), y + k(21), uw - k(14), k(18));
-        text_at(dc, &format!("DOWN  {}", format_bytes(rx)), &mut r, DT_SINGLELINE | DT_VCENTER);
-        SetTextColor(dc, UP_BLUE);
-        let mut r = rc(x + k(10), y + k(38), uw - k(14), k(18));
-        text_at(dc, &format!("UP    {}", format_bytes(tx)), &mut r, DT_SINGLELINE | DT_VCENTER);
-    }
-
-    // AI token usage for the selected period (Claude Code, Codex, OpenCode)
-    {
-        let tv = TOK.lock().unwrap().clone();
-        let n = RANGES[sn.range].0 as usize;
-        let ((x, y, cwid, chei), (_gx, gy, _gw, gh)) = token_card(&k, &lay);
-        fill(dc, x, y, cwid, chei, PINK);
-        fill(dc, x + k(2), y + k(2), cwid - k(4), chei - k(4), theme().panel);
-        SelectObject(dc, f12);
-        SetTextColor(dc, theme().dim);
-        let mut r = rc(x + k(10), y + k(5), cwid / 2, k(16));
-        text_at(dc, &format!("AI TOKENS  {}", RANGES[sn.range].1), &mut r, DT_SINGLELINE | DT_VCENTER);
-        if !tv.found {
-            SelectObject(dc, f26);
-            SetTextColor(dc, PINK);
-            let mut r = rc(x + k(10), y + k(20), cwid / 2, k(30));
-            text_at(dc, "-", &mut r, DT_SINGLELINE | DT_VCENTER);
-            SelectObject(dc, f12);
-            SetTextColor(dc, theme().hint);
-            let mut r = rc(x + k(10), y + k(54), cwid - k(20), k(16));
-            // the Stats window shows the tokens whether or not the bubble does
-            let why = if crate::tokens::LOOKED.load(Relaxed) { "NO CLAUDE CODE, CODEX OR OPENCODE LOGS FOUND" } else { "LOOKING FOR CLAUDE CODE, CODEX AND OPENCODE LOGS..." };
-            text_at(dc, why, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-        } else {
-            let total = tv.sum(n);
-            let days = tv.per_day(n, sn.cache);
-            let avg = days.iter().sum::<u64>() / n as u64;
-            // average per day, top right of the left half
-            SetTextColor(dc, theme().hint);
-            let mut r = rc(x + k(10), y + k(5), cwid / 2 - k(14), k(16));
-            text_at(dc, &format!("AVG {}/DAY", fmt_tokens(avg)), &mut r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
-            SelectObject(dc, f26);
-            SetTextColor(dc, PINK);
-            let mut r = rc(x + k(10), y + k(20), cwid / 2, k(30));
-            text_at(dc, &fmt_tokens(shown(&total, sn.cache)), &mut r, DT_SINGLELINE | DT_VCENTER);
-            SelectObject(dc, f12);
-            SetTextColor(dc, theme().hint);
-            let mut line1 = format!("OUT {}  IN {}", fmt_tokens(total.output), fmt_tokens(total.input));
-            if sn.cache {
-                line1.push_str(&format!("  CACHE {}", fmt_tokens(total.cache_read)));
-            }
-            let mut r = rc(x + k(10), y + k(51), cwid / 2 - k(6), k(14));
-            text_at(dc, &line1, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-            let split: Vec<String> = (0..3)
-                .filter_map(|i| {
-                    let v = shown(&tv.sum_src(i, n), sn.cache);
-                    (v > 0).then(|| format!("{} {}", SOURCES[i], fmt_tokens(v)))
-                })
-                .collect();
+        {
+            let y = ty + i as i32 * k(20);
             SetTextColor(dc, theme().dim);
-            let mut r = rc(x + k(10), y + k(65), cwid - k(20), k(14));
-            text_at(dc, &split.join("  "), &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-            // per-day bars for the period, today in red
-            let peak = days.iter().copied().max().unwrap_or(0).max(1);
-            let nn = days.len() as i32;
-            let slots = token_bar_slots(&k, &lay, days.len());
-            let hot_bar = if hover >= 100 { Some((hover - 100) as usize) } else { None };
-            for (i, v) in days.iter().enumerate() {
-                let (bx, bw) = slots[i];
-                let bh = ((gh as f32 * *v as f32 / peak as f32).round() as i32).max(k(1));
-                let col = if Some(i) == hot_bar { CREAM } else if i as i32 == nn - 1 { TOMATO } else if *v > 0 { UP_BLUE } else { theme().panel_light };
-                fill(dc, bx, gy + gh - bh, bw, bh, col);
-            }
-            // tooltip for the hovered bar: that day's exact numbers
-            if let Some(i) = hot_bar.filter(|i| *i < days.len()) {
-                let di = DAYS - days.len() + i;
-                let mut dsum = Counts::default();
-                for s in 0..3 {
-                    let c = tv.src[s][di];
-                    dsum.input += c.input;
-                    dsum.output += c.output;
-                    dsum.cache_write += c.cache_write;
-                    dsum.cache_read += c.cache_read;
-                }
-                let day = sn.day as i64 - (days.len() as i64 - 1 - i as i64);
-                let mut lines = vec![
-                    tokens::day_label(day),
-                    format!("{} TOKENS", fmt_tokens(days[i])),
-                    format!("OUT {}  IN {}", fmt_tokens(dsum.output), fmt_tokens(dsum.input)),
-                ];
-                if sn.cache {
-                    lines.push(format!("CACHE READS {}", fmt_tokens(dsum.cache_read)));
-                }
-                let (tw, lh) = (k(158), k(16));
-                let th = lines.len() as i32 * lh + k(12);
-                let (bx, bw) = slots[i];
-                let tx = (bx + bw / 2 - tw / 2).clamp(k(6), w - tw - k(6));
-                let ty = y - th - k(6);
-                fill(dc, tx, ty, tw, th, PINK);
-                fill(dc, tx + k(2), ty + k(2), tw - k(4), th - k(4), theme().ink);
-                for (li, l) in lines.iter().enumerate() {
-                    SetTextColor(dc, if li == 0 { PINK } else if li == 1 { CREAM } else { theme().hint });
-                    let mut r = rc(tx + k(8), ty + k(6) + li as i32 * lh, tw - k(12), lh);
-                    text_at(dc, l, &mut r, DT_SINGLELINE | DT_VCENTER);
-                }
-            }
-        }
-    }
-
-    // screen time: the programs in front today, and the average over the chosen days
-    {
-        let (x, y, cw, ch) = (qx, ry(264), qw, k(114));
-        fill(dc, x, y, cw, ch, GREEN);
-        fill(dc, x + k(2), y + k(2), cw - k(4), ch - k(4), theme().panel);
-        let lw = cw / 3;
-        let today: u32 = sn.apps.iter().map(|a| a.1).sum();
-        SelectObject(dc, f12);
-        SetTextColor(dc, theme().dim);
-        let mut r = rc(x + k(10), y + k(5), lw, k(16));
-        text_at(dc, "SCREEN TIME TODAY", &mut r, DT_SINGLELINE | DT_VCENTER);
-        SelectObject(dc, f26);
-        SetTextColor(dc, GREEN);
-        let big = if !sn.screen_on { "OFF".to_string() } else if today == 0 { "-".to_string() } else { screentime::clock(today) };
-        let mut r = rc(x + k(10), y + k(22), lw, k(30));
-        text_at(dc, &big, &mut r, DT_SINGLELINE | DT_VCENTER);
-        SelectObject(dc, f12);
-        SetTextColor(dc, theme().hint);
-        let (secs, days) = sn.span;
-        let lines = if !sn.screen_on {
-            ["TURN ON IN SETTINGS,".to_string(), "SHOW, SCREEN TIME".to_string()]
-        } else {
-            [format!("AVG {}/DAY {}", screentime::clock(secs / days.max(1)), RANGES[sn.range].1), format!("{days} DAYS USED")]
-        };
-        for (i, l) in lines.iter().enumerate() {
-            let mut r = rc(x + k(10), y + k(56) + i as i32 * k(16), lw - k(4), k(14));
-            text_at(dc, l, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-        }
-        // the busiest programs, one bar each
-        let (rx, rw, row) = (x + lw + k(8), cw - lw - k(18), k(20));
-        let peak = sn.apps.first().map_or(1, |a| a.1.max(1));
-        if sn.screen_on && sn.apps.is_empty() {
-            SetTextColor(dc, theme().hint);
-            let mut r = rc(rx, y + k(8), rw, row);
-            text_at(dc, "NOTHING COUNTED YET TODAY", &mut r, DT_SINGLELINE | DT_VCENTER);
-        }
-        for (i, (exe, s)) in sn.apps.iter().take(screentime::TOP).enumerate() {
-            let ry = y + k(8) + i as i32 * row;
+            let mut r = rc(qx, y, k(120), k(20));
+            text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER);
             SetTextColor(dc, CREAM);
-            let mut r = rc(rx, ry, k(104), row);
-            text_at(dc, &screentime::name(exe).to_uppercase(), &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-            let (bx, bw) = (rx + k(110), rw - k(110) - k(66));
-            fill(dc, bx, ry + k(6), bw, k(8), theme().panel_light);
-            fill(dc, bx, ry + k(6), ((bw as f32 * *s as f32 / peak as f32).round() as i32).max(k(2)), k(8), if i == 0 { GREEN } else { UP_BLUE });
+            let mut r = rc(qx + k(122), y, qw - k(122), k(20));
+            text_at(dc, &val, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        }
+
+        // when focus comes easiest, and how many rounds were seen through
+        {
+            let (x, y, cw, ch) = (lx, k(340), lw, k(100));
+            fill(dc, x, y, cw, ch, TOMATO);
+            fill(dc, x + k(2), y + k(2), cw - k(4), ch - k(4), theme().panel);
+            let (done, stopped) = sn.rounds;
+            let begun = done + stopped;
+            let half = (cw - k(20)) / 2;
+            for (i, (label, value, sub)) in [
+                ("BEST TIME TO FOCUS".to_string(), sn.best.map_or("-".to_string(), |h| format!("{h}:00-{}:00", (h + 2) % 24)), "FROM ALL YOUR FINISHED ROUNDS".to_string()),
+                (format!("ROUNDS FINISHED  {}", RANGES[sn.range].1), if begun == 0 { "-".to_string() } else { format!("{}%", done * 100 / begun) }, format!("{done} OF {begun}, {stopped} STOPPED EARLY")),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let lx = x + k(10) + i as i32 * (half + k(10));
+                SelectObject(dc, f12);
+                SetTextColor(dc, theme().dim);
+                let mut r = rc(lx, y + k(5), half, k(16));
+                text_at(dc, &label, &mut r, DT_SINGLELINE | DT_VCENTER);
+                SelectObject(dc, f26);
+                SetTextColor(dc, if i == 0 { TOMATO } else { GREEN });
+                let mut r = rc(lx, y + k(19), half, k(28));
+                text_at(dc, &value, &mut r, DT_SINGLELINE | DT_VCENTER);
+                SelectObject(dc, f12);
+                SetTextColor(dc, theme().hint);
+                let mut r = rc(lx, y + k(46), half, k(14));
+                text_at(dc, &sub, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            }
+            // the minutes in each hour of the day, the best two in red
+            let (gx, gy, gw, gh) = (x + k(10), y + k(64), cw - k(20), k(18));
+            let bgap = k(2);
+            let bw = ((gw - 23 * bgap) / 24).max(1);
+            let peak = sn.hours.iter().copied().max().unwrap_or(0).max(1);
+            for (hour, m) in sn.hours.iter().enumerate() {
+                let bx = gx + hour as i32 * (bw + bgap);
+                let best = sn.best.is_some_and(|b| hour as u32 == b || hour as u32 == (b + 1) % 24);
+                let bh = (gh as f32 * *m as f32 / peak as f32).round() as i32;
+                if bh > 0 {
+                    fill(dc, bx, gy + gh - bh, bw, bh, if best { TOMATO } else { UP_BLUE });
+                } else {
+                    fill(dc, bx, gy + gh - 1.max(k(1)), bw, 1.max(k(1)), theme().panel_light);
+                }
+                if hour % 6 == 0 {
+                    SetTextColor(dc, theme().dim);
+                    let mut r = rc(bx - k(6), gy + gh + k(1), bw + k(12), k(13));
+                    text_at(dc, &hour.to_string(), &mut r, DT_SINGLELINE | DT_CENTER);
+                }
+            }
+        }
+
+        // data usage
+        let uw = (qw - gap) / 2;
+        for (i, (label, rx, tx)) in [("DATA TODAY", sn.usage[0], sn.usage[1]), ("DATA THIS MONTH", sn.usage[2], sn.usage[3])]
+            .into_iter()
+            .enumerate()
+        {
+            let x = qx + i as i32 * (uw + gap);
+            let y = ry(100);
+            fill(dc, x, y, uw, k(60), UP_BLUE);
+            fill(dc, x + k(2), y + k(2), uw - k(4), k(56), theme().panel);
+            SelectObject(dc, f12);
+            SetTextColor(dc, theme().dim);
+            let mut r = rc(x + k(10), y + k(5), uw - k(14), k(16));
+            text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER);
+            SelectObject(dc, f14);
+            SetTextColor(dc, GREEN);
+            let mut r = rc(x + k(10), y + k(21), uw - k(14), k(18));
+            text_at(dc, &format!("DOWN  {}", format_bytes(rx)), &mut r, DT_SINGLELINE | DT_VCENTER);
+            SetTextColor(dc, UP_BLUE);
+            let mut r = rc(x + k(10), y + k(38), uw - k(14), k(18));
+            text_at(dc, &format!("UP    {}", format_bytes(tx)), &mut r, DT_SINGLELINE | DT_VCENTER);
+        }
+
+        // AI token usage for the selected period (Claude Code, Codex, OpenCode)
+        {
+            let tv = TOK.lock().unwrap().clone();
+            let n = RANGES[sn.range].0 as usize;
+            let ((x, y, cwid, chei), (_gx, gy, _gw, gh)) = token_card(&k, &lay);
+            fill(dc, x, y, cwid, chei, PINK);
+            fill(dc, x + k(2), y + k(2), cwid - k(4), chei - k(4), theme().panel);
+            SelectObject(dc, f12);
+            SetTextColor(dc, theme().dim);
+            let mut r = rc(x + k(10), y + k(5), cwid / 2, k(16));
+            text_at(dc, &format!("AI TOKENS  {}", RANGES[sn.range].1), &mut r, DT_SINGLELINE | DT_VCENTER);
+            if !tv.found {
+                SelectObject(dc, f26);
+                SetTextColor(dc, PINK);
+                let mut r = rc(x + k(10), y + k(20), cwid / 2, k(30));
+                text_at(dc, "-", &mut r, DT_SINGLELINE | DT_VCENTER);
+                SelectObject(dc, f12);
+                SetTextColor(dc, theme().hint);
+                let mut r = rc(x + k(10), y + k(54), cwid - k(20), k(16));
+                // the Stats window shows the tokens whether or not the bubble does
+                let why = if crate::tokens::LOOKED.load(Relaxed) { "NO CLAUDE CODE, CODEX OR OPENCODE LOGS FOUND" } else { "LOOKING FOR CLAUDE CODE, CODEX AND OPENCODE LOGS..." };
+                text_at(dc, why, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            } else {
+                let total = tv.sum(n);
+                let days = tv.per_day(n, sn.cache);
+                let avg = days.iter().sum::<u64>() / n as u64;
+                // average per day, top right of the left half
+                SetTextColor(dc, theme().hint);
+                let mut r = rc(x + k(10), y + k(5), cwid / 2 - k(14), k(16));
+                text_at(dc, &format!("AVG {}/DAY", fmt_tokens(avg)), &mut r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+                SelectObject(dc, f26);
+                SetTextColor(dc, PINK);
+                let mut r = rc(x + k(10), y + k(20), cwid / 2, k(30));
+                text_at(dc, &fmt_tokens(shown(&total, sn.cache)), &mut r, DT_SINGLELINE | DT_VCENTER);
+                SelectObject(dc, f12);
+                SetTextColor(dc, theme().hint);
+                let mut line1 = format!("OUT {}  IN {}", fmt_tokens(total.output), fmt_tokens(total.input));
+                if sn.cache {
+                    line1.push_str(&format!("  CACHE {}", fmt_tokens(total.cache_read)));
+                }
+                let mut r = rc(x + k(10), y + k(51), cwid / 2 - k(6), k(14));
+                text_at(dc, &line1, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                let split: Vec<String> = (0..3)
+                    .filter_map(|i| {
+                        let v = shown(&tv.sum_src(i, n), sn.cache);
+                        (v > 0).then(|| format!("{} {}", SOURCES[i], fmt_tokens(v)))
+                    })
+                    .collect();
+                SetTextColor(dc, theme().dim);
+                let mut r = rc(x + k(10), y + k(65), cwid - k(20), k(14));
+                text_at(dc, &split.join("  "), &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                // per-day bars for the period, today in red
+                let peak = days.iter().copied().max().unwrap_or(0).max(1);
+                let nn = days.len() as i32;
+                let slots = token_bar_slots(&k, &lay, days.len());
+                let hot_bar = if hover >= 100 { Some((hover - 100) as usize) } else { None };
+                for (i, v) in days.iter().enumerate() {
+                    let (bx, bw) = slots[i];
+                    let bh = ((gh as f32 * *v as f32 / peak as f32).round() as i32).max(k(1));
+                    let col = if Some(i) == hot_bar { CREAM } else if i as i32 == nn - 1 { TOMATO } else if *v > 0 { UP_BLUE } else { theme().panel_light };
+                    fill(dc, bx, gy + gh - bh, bw, bh, col);
+                }
+                // tooltip for the hovered bar: that day's exact numbers
+                if let Some(i) = hot_bar.filter(|i| *i < days.len()) {
+                    let di = DAYS - days.len() + i;
+                    let mut dsum = Counts::default();
+                    for s in 0..3 {
+                        let c = tv.src[s][di];
+                        dsum.input += c.input;
+                        dsum.output += c.output;
+                        dsum.cache_write += c.cache_write;
+                        dsum.cache_read += c.cache_read;
+                    }
+                    let day = sn.day as i64 - (days.len() as i64 - 1 - i as i64);
+                    let mut lines = vec![
+                        tokens::day_label(day),
+                        format!("{} TOKENS", fmt_tokens(days[i])),
+                        format!("OUT {}  IN {}", fmt_tokens(dsum.output), fmt_tokens(dsum.input)),
+                    ];
+                    if sn.cache {
+                        lines.push(format!("CACHE READS {}", fmt_tokens(dsum.cache_read)));
+                    }
+                    let (tw, lh) = (k(158), k(16));
+                    let th = lines.len() as i32 * lh + k(12);
+                    let (bx, bw) = slots[i];
+                    let tx = (bx + bw / 2 - tw / 2).clamp(k(6), w - tw - k(6));
+                    let ty = y - th - k(6);
+                    fill(dc, tx, ty, tw, th, PINK);
+                    fill(dc, tx + k(2), ty + k(2), tw - k(4), th - k(4), theme().ink);
+                    for (li, l) in lines.iter().enumerate() {
+                        SetTextColor(dc, if li == 0 { PINK } else if li == 1 { CREAM } else { theme().hint });
+                        let mut r = rc(tx + k(8), ty + k(6) + li as i32 * lh, tw - k(12), lh);
+                        text_at(dc, l, &mut r, DT_SINGLELINE | DT_VCENTER);
+                    }
+                }
+            }
+        }
+
+        // screen time: the programs in front today, and the average over the chosen days
+        {
+            let (x, y, cw, ch) = (qx, ry(264), qw, k(114));
+            fill(dc, x, y, cw, ch, GREEN);
+            fill(dc, x + k(2), y + k(2), cw - k(4), ch - k(4), theme().panel);
+            let lw = cw / 3;
+            let today: u32 = sn.apps.iter().map(|a| a.1).sum();
+            SelectObject(dc, f12);
+            SetTextColor(dc, theme().dim);
+            let mut r = rc(x + k(10), y + k(5), lw, k(16));
+            text_at(dc, "SCREEN TIME TODAY", &mut r, DT_SINGLELINE | DT_VCENTER);
+            SelectObject(dc, f26);
+            SetTextColor(dc, GREEN);
+            let big = if !sn.screen_on { "OFF".to_string() } else if today == 0 { "-".to_string() } else { screentime::clock(today) };
+            let mut r = rc(x + k(10), y + k(22), lw, k(30));
+            text_at(dc, &big, &mut r, DT_SINGLELINE | DT_VCENTER);
+            SelectObject(dc, f12);
             SetTextColor(dc, theme().hint);
-            let mut r = rc(rx + rw - k(62), ry, k(62), row);
-            text_at(dc, &screentime::clock(*s), &mut r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+            let (secs, days) = sn.span;
+            let lines = if !sn.screen_on {
+                ["TURN ON IN SETTINGS,".to_string(), "SHOW, SCREEN TIME".to_string()]
+            } else {
+                [format!("AVG {}/DAY {}", screentime::clock(secs / days.max(1)), RANGES[sn.range].1), format!("{days} DAYS USED")]
+            };
+            for (i, l) in lines.iter().enumerate() {
+                let mut r = rc(x + k(10), y + k(56) + i as i32 * k(16), lw - k(4), k(14));
+                text_at(dc, l, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            }
+            // the busiest programs, one bar each
+            let (rx, rw, row) = (x + lw + k(8), cw - lw - k(18), k(20));
+            let peak = sn.apps.first().map_or(1, |a| a.1.max(1));
+            if sn.screen_on && sn.apps.is_empty() {
+                SetTextColor(dc, theme().hint);
+                let mut r = rc(rx, y + k(8), rw, row);
+                text_at(dc, "NOTHING COUNTED YET TODAY", &mut r, DT_SINGLELINE | DT_VCENTER);
+            }
+            for (i, (exe, s)) in sn.apps.iter().take(screentime::TOP).enumerate() {
+                let ry = y + k(8) + i as i32 * row;
+                SetTextColor(dc, CREAM);
+                let mut r = rc(rx, ry, k(104), row);
+                text_at(dc, &screentime::name(exe).to_uppercase(), &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                let (bx, bw) = (rx + k(110), rw - k(110) - k(66));
+                fill(dc, bx, ry + k(6), bw, k(8), theme().panel_light);
+                fill(dc, bx, ry + k(6), ((bw as f32 * *s as f32 / peak as f32).round() as i32).max(k(2)), k(8), if i == 0 { GREEN } else { UP_BLUE });
+                SetTextColor(dc, theme().hint);
+                let mut r = rc(rx + rw - k(62), ry, k(62), row);
+                text_at(dc, &screentime::clock(*s), &mut r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+            }
         }
     }
 
@@ -587,6 +620,20 @@ const WM_MOUSELEAVE: u32 = 0x02A3; // not exported by the windows-sys features w
 fn bar_count() -> usize {
     let range = ST.lock().unwrap().stats_range;
     if TOK.lock().unwrap().found { RANGES[range].0 as usize } else { 0 }
+}
+
+/// What the mouse is over on the page that is showing.
+fn hit_now(k: &dyn Fn(i32) -> i32, l: &SLay, x: i32, y: i32) -> i32 {
+    if ST.lock().unwrap().stats_page == 1 {
+        // the title bar is the same; the rest is the history page
+        let h = stats_hit(k, l, x, y, 0);
+        if matches!(h, 10 | 30 | 31) {
+            return h;
+        }
+        let today = (unsafe { local_now() }.0 / 1440) as u32;
+        return crate::history::hit(k, l, x, y, today);
+    }
+    stats_hit(k, l, x, y, bar_count())
 }
 
 /// Which edge or corner of a `w` x `h` window the point is on, as a Windows hit-test code
@@ -665,7 +712,7 @@ pub(crate) unsafe extern "system" fn stats_proc(hwnd: HWND, msg: u32, wp: WPARAM
                 }
             }
             let _ = (w, h);
-            if p.y < lay.title_h && !contains(&lay.close, p.x, p.y) {
+            if drags(&lay, p.x, p.y) {
                 2 // HTCAPTION: drag by the title bar
             } else {
                 1 // HTCLIENT
@@ -674,8 +721,7 @@ pub(crate) unsafe extern "system" fn stats_proc(hwnd: HWND, msg: u32, wp: WPARAM
         WM_MOUSEMOVE => {
             let (_, _, f) = view(hwnd);
             let k = scaler(f.z);
-            let bars = bar_count();
-            let h = stats_hit(&k, &slay(&k, f), mx, my, bars);
+            let h = hit_now(&k, &slay(&k, f), mx, my);
             // ask Windows to tell us when the mouse leaves, so the tooltip does not stick
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
@@ -693,9 +739,14 @@ pub(crate) unsafe extern "system" fn stats_proc(hwnd: HWND, msg: u32, wp: WPARAM
         WM_LBUTTONDOWN => {
             let (_, _, f) = view(hwnd);
             let k = scaler(f.z);
-            match stats_hit(&k, &slay(&k, f), mx, my, bar_count()) {
+            match hit_now(&k, &slay(&k, f), mx, my) {
                 10 => {
                     ShowWindow(hwnd, SW_HIDE);
+                }
+                h @ 30..=31 => {
+                    ST.lock().unwrap().stats_page = (h - 30) as u8;
+                    STATS_HOVER.store(-1, Relaxed);
+                    InvalidateRect(hwnd, null(), 0);
                 }
                 h @ 20..=22 => {
                     ST.lock().unwrap().stats_range = (h - 20) as usize;
@@ -767,6 +818,25 @@ mod hit_tests {
             }
         }
         v
+    }
+
+    #[test]
+    fn the_tabs_and_the_close_button_can_be_clicked_and_the_rest_of_the_title_bar_drags() {
+        for (w, h) in sizes() {
+            let f = fit(w, h);
+            let k = scaler(f.z);
+            let l = slay(&k, f);
+            for (i, t) in l.tabs.iter().enumerate() {
+                let (x, y) = ((t.left + t.right) / 2, (t.top + t.bottom) / 2);
+                assert!(!drags(&l, x, y), "tab {i} at {w}x{h} would drag instead of being clicked");
+                assert_eq!(stats_hit(&k, &l, x, y, 0), 30 + i as i32);
+                assert!(t.right < l.close.left, "tab {i} at {w}x{h} runs into the close button");
+            }
+            let c = &l.close;
+            assert!(!drags(&l, (c.left + c.right) / 2, (c.top + c.bottom) / 2));
+            assert!(drags(&l, k(60), k(15)), "the title itself still drags the window");
+            assert!(!drags(&l, k(60), l.title_h + k(5)), "below the title bar nothing drags");
+        }
     }
 
     #[test]
