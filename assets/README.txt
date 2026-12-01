@@ -4,8 +4,9 @@ A tiny pixel pet that lives on your desktop and helps you get things done.
 
 Getting started
   - Run pixel-pet.exe. The pet appears in the bottom-right corner and introduces itself.
-  - Right-click the pet to open its hub: Feed, Trick, Tasks, Focus timer, Stats, Pets, Options.
-  - Stroke the pet with the mouse to make it happy, click to hit it, pull it, or pick it up and throw it.
+  - Click (or right-click) the pet to open its hub: Feed, Trick, Tasks, Focus timer, Stats, Pets, Options.
+  - Stroke the pet with the mouse to make it happy, pull it, or pick it up and throw it.
+    Want a click to hit it instead? Settings > Behaviour > Left click.
   - Throw its ball and it fetches; choose a friend for it under Pets; hats are in the Wardrobe.
   - Drop a file, folder or shortcut on the pet to add it to its quick launch.
   - Looks > Packs imports more characters (.petpack files); so does dropping one on the pet.

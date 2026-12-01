@@ -105,6 +105,8 @@ const PET_TILE_H: i32 = 70;
 const FOOD_TILE_H: i32 = 74;
 const BAR_ROW: i32 = 22;
 pub(crate) const GROUP_ROW: i32 = 42;
+/// Space under the updates card at the top of SETTINGS.
+const UPDATE_GAP: i32 = 8;
 
 /// The settings, grouped so related ones sit together: name, what is in it, and the stable
 /// setting ids that `menu_action` handles.
@@ -145,7 +147,8 @@ pub(crate) fn parent_page(page: u8) -> u8 {
         PAGE_FACTS => PAGE_GROUP + GROUP_SHOW,
         PAGE_BLOCK => PAGE_GROUP + GROUP_FOCUS,
         PAGE_BLOCK_SITES => PAGE_BLOCK,
-        PAGE_KEYS | PAGE_UPDATE => PAGE_GROUP + GROUP_KEYS,
+        PAGE_UPDATE => PAGE_OPTIONS,
+        PAGE_KEYS => PAGE_GROUP + GROUP_KEYS,
         p if p >= PAGE_GROUP => match p - PAGE_GROUP {
             GROUP_SHOW => 0,
             GROUP_LOOK => PAGE_LOOKS,
@@ -201,7 +204,7 @@ pub(crate) fn page_height(page: u8, x: Extra, u: &dyn Fn(i32) -> i32) -> i32 {
         PAGE_WARDROBE => u(40) + 3 * u(PET_TILE_H) + 2 * gap,
         PAGE_GARDEN => garden::height(u),
         PAGE_FEED => u(FOOD_TILE_H) + gap + 3 * u(BAR_ROW) + u(20),
-        PAGE_OPTIONS => (OPTION_GROUPS.len() as i32 - GROUP_LISTED as i32) * u(GROUP_ROW),
+        PAGE_OPTIONS => (OPTION_GROUPS.len() as i32 - GROUP_LISTED as i32 + 1) * u(GROUP_ROW) + u(UPDATE_GAP),
         PAGE_POSITION => 2 * u(44) + 2 * gap + u(36),
         p => group_rows(p).map_or(0, |(_, _, rows)| rows.len() as i32 * u(OPT_ROW)),
     }
@@ -929,6 +932,27 @@ pub(crate) unsafe fn draw_hub(dc: HDC, art: &mut Surface, scale: f32, ox: i32, b
             }
             PAGE_OPTIONS => {
                 let rh = u(GROUP_ROW);
+                // updates first, as a card of its own, green when a newer version is waiting
+                let newer = update::newest().map(|(v, _)| v);
+                let card = rc(ix, top, iw, rh);
+                fill(dc, card.left, card.top, iw, rh, theme().panel_edge);
+                fill(dc, card.left + 2, card.top + 2, iw - 4, rh - 4, if newer.is_some() { BTN_GREEN } else { theme().panel_light });
+                SetTextColor(dc, CREAM);
+                let mut lr = rc(ix + u(8), top + u(3), iw - u(30), u(18));
+                let title = newer.as_ref().map_or_else(|| "CHECK FOR UPDATES".to_string(), |v| format!("UPDATE READY: {v}"));
+                text_at(dc, &title, &mut lr, DT_SINGLELINE | DT_VCENTER);
+                SetTextColor(dc, if newer.is_some() { CREAM } else { theme().dim });
+                let mut ar = rc(ix + u(8), top + u(20), iw - u(30), u(18));
+                let about = match newer {
+                    Some(_) => format!("YOU HAVE {}, CLICK TO GET IT", update::HERE),
+                    None => format!("VERSION {}  {}", update::HERE, update::note()),
+                };
+                text_at(dc, &about, &mut ar, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                SetTextColor(dc, CREAM);
+                let mut vr = RECT { right: card.right - u(6), ..card };
+                text_at(dc, ">", &mut vr, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+                mrects.push((card, MAct::Opt(38)));
+                let top = top + rh + u(UPDATE_GAP);
                 for (n, g) in (GROUP_LISTED as usize..OPTION_GROUPS.len()).enumerate() {
                     let (name, about, _) = OPTION_GROUPS[g];
                     let r = rc(ix, top + n as i32 * rh, iw, rh);

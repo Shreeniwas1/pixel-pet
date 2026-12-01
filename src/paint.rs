@@ -358,8 +358,9 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let pet_rect = RECT { left: cx - px, top: cy - px, right: cx + cw + px, bottom: cy + ch };
     let mut hover_rect = pet_rect; // grows with whatever is drawn beside the pet
 
-    // --- info bubble beside the pet; hidden in focus mode, while it is moving about, and until hovered in minimal mode ---
-    if !fs.focus && fs.breath.is_none() && !ms.open && resting && (!minimal || hover) {
+    // --- info bubble beside the pet; hidden in focus mode, while it is moving about or has food
+    // out beside it (the food lands on that side), and until hovered in minimal mode ---
+    if !fs.focus && fs.breath.is_none() && !ms.open && resting && !meal.is_some_and(|m| !m.out) && (!minimal || hover) {
     let ap = u(3);
     let (row_h, bd, frame) = if minimal { (u(26), u(1).max(1), theme().panel_edge) } else { (u(26), u(3), GREEN) };
     let ai_tokens = { let (on, cache) = { let s = ST.lock().unwrap(); (s.tokens_on, s.cache_on) }; let t = TOK.lock().unwrap(); let n = shown(&t.sum(1), cache); (on && t.found && n > 0).then(|| n) };

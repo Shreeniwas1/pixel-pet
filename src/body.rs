@@ -95,6 +95,9 @@ pub(crate) struct Body {
     pub hit_cd: f32,
     pub food: usize,
     pub meal: Option<Meal>,
+    /// Food it is owed: given while it was up in the air.
+    /// It is served as soon as the pet is on its feet again.
+    pub owed: Option<usize>,
     pub parts: Vec<Part>,
     pub walk_left: f32, // px still to walk
     pub run: bool,
@@ -168,6 +171,7 @@ impl Body {
             hit_cd: 0.0,
             food: 0,
             meal: None,
+            owed: None,
             parts: Vec::new(),
             walk_left: 0.0,
             run: false,
@@ -599,6 +603,11 @@ pub(crate) fn feed(s: &mut State, food: usize, at_feet: (f32, f32), floor: f32, 
     if let Some((p, floor)) = pointer.and_then(|p| landing(s, p).map(|f| (p, f))) {
         s.body.stop();
         s.body.meal = Some(Meal { food, x: p.0, y: p.1, floor, vy: 0.0, age: 0.0, landed: false, out: true });
+        return;
+    }
+    if matches!(s.body.mode, Mode::Air | Mode::Held) {
+        // dropped beside it now it would hang where its feet are, in mid-air: serve it once it is down
+        s.body.owed = Some(food);
         return;
     }
     let g = geo(s);
@@ -1803,6 +1812,12 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
             }
             Mode::Air => {
                 let b = &mut s.body;
+                if let Some(m) = b.meal.as_mut().filter(|m| !m.out) {
+                    // its window goes with the pet, so food left beside it would vanish: it moves
+                    // to a window of its own (treat.rs) and stays where it is until the pet is back
+                    m.out = true;
+                    m.age = m.age.max(HANG);
+                }
                 let mut f = Flight { x: b.feet.0, y: b.feet.1, vx: b.vel.0, vy: b.vel.1 };
                 // the whole world is its playground, not just this monitor
                 let mid = f.y - tall / 2.0;
@@ -1907,6 +1922,13 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
                 }
             }
             Mode::Walk | Mode::Rest => {
+                // food it was owed while up in the air, once it is on its feet and over the landing
+                let shaken = s.body.clip.is_some_and(|c| matches!(c, Clip::Land | Clip::SuperLand | Clip::Dizzy | Clip::Flinch));
+                if let Some(food) = s.body.owed.filter(|_| !shaken) {
+                    s.body.owed = None;
+                    let feet = s.body.feet;
+                    feed(s, food, feet, floor as f32, None);
+                }
                 // fetch a meal that has landed
                 let reach = half + 2.0 * px;
                 let can_eat = !s.menu && !s.down && s.body.clip.map_or(true, |c| c != Clip::Eat && c != Clip::Flinch && c != Clip::Dizzy);
@@ -2068,7 +2090,8 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
 
         // which corner of its window the pet sits in, and where that puts the window
         let mut g = g0;
-        let settled = !s.menu && !matches!(s.body.mode, Mode::Route | Mode::Web) && s.alert.is_none() && s.body.meal.is_none() && s.msg_left == 0 && s.fact_left == 0;
+        // not in flight or in the hand either: flipping then jumps the window under the pet
+        let settled = !s.menu && !matches!(s.body.mode, Mode::Route | Mode::Web | Mode::Air | Mode::Held) && s.alert.is_none() && s.body.meal.is_none() && s.msg_left == 0 && s.fact_left == 0;
         if settled {
             let give = (60.0 * scale) as i32;
             let at = (s.body.feet.0 as i32, s.body.feet.1 as i32 - g.ch / 2);
@@ -2382,5 +2405,25 @@ mod tests {
         b.start(Clip::Eat);
         b.stop();
         assert_eq!(b.clip, Some(Clip::Eat));
+    }
+
+    #[test]
+    fn food_given_in_mid_air_waits_until_the_pet_is_down() {
+        let mut s = ST.lock().unwrap();
+        let was = std::mem::replace(&mut s.body, Body::new());
+        for mode in [Mode::Air, Mode::Held] {
+            s.body.mode = mode;
+            s.body.meal = None;
+            feed(&mut s, 1, (500.0, 300.0), 1000.0, None);
+            assert!(s.body.meal.is_none(), "{mode:?}: no food left hanging in the air");
+            assert_eq!(s.body.owed, Some(1), "{mode:?}: it is owed instead");
+        }
+        // on the floor it drops in as usual, falling to the floor and not to where the feet were
+        s.body.mode = Mode::Rest;
+        s.body.owed = None;
+        feed(&mut s, 2, (500.0, 1000.0), 1000.0, None);
+        let m = s.body.meal.expect("food on the floor");
+        assert_eq!((m.food, m.floor), (2, 1000.0));
+        s.body = was;
     }
 }

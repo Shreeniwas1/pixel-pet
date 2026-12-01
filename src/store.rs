@@ -96,6 +96,11 @@ pub(crate) fn load_cfg(s: &mut State) {
             "perch" => s.perch_on = v == "1",
             "now" => s.show_now = v == "1",
             "keys" => s.keys = keys::from_text(v),
+            "statssize" => {
+                if let Some((w, h)) = v.split_once('x') {
+                    s.stats_size = (w.parse().unwrap_or(0), h.parse().unwrap_or(0));
+                }
+            }
             "friend" => {
                 s.friend = match v.parse::<usize>() {
                     Ok(0) => 0,
@@ -244,6 +249,9 @@ pub(crate) fn save_cfg(s: &State) {
         t.push_str(&format!("seasons={}\nsouth={}\nbirthday={}\nborn={}\ngreeted={}\nseason={}\n", s.seasons_on as u8, s.south as u8, seasons::birthday_text(s.birthday), s.born, s.greeted, s.season_said));
         t.push_str(&format!("garden={}\nquiet={}:{}\nquietfocus={}\nquietmeet={}\nfiles={}\n", s.garden.to_text(), s.quiet_until, s.quiet_step, s.quiet_focus as u8, s.quiet_meetings as u8, s.files_on as u8));
         t.push_str(&format!("breaks={}\nwater={}:{}\nclips={}\ncalendar={}\nrepos={}\nupdates={}:{}\n", care::to_text(&s.care_every), s.water.0, s.water.1, s.clips_on as u8, s.cal_before, builds::to_text(), s.updates, s.update_told));
+        if s.stats_size != (0, 0) {
+            t.push_str(&format!("statssize={}x{}\n", s.stats_size.0, s.stats_size.1));
+        }
         if let Some((x, y)) = s.pos {
             t.push_str(&format!("x={x}\ny={y}\n"));
         }

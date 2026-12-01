@@ -163,7 +163,8 @@ fn click_pet(w: HWND) {
 
 #[test]
 fn left_click_can_open_and_close_the_pixel_hub() {
-    let pet = Pet::start_with("hub", "hits=0\n");
+    // a fresh install: nothing in the settings, so a left click opens the hub
+    let pet = Pet::start_with("hub", "");
     let w = pet.window();
     assert!(wait_for(5, || is_visible(w)));
     std::thread::sleep(Duration::from_millis(1200)); // first paint records where the pet is
@@ -318,7 +319,7 @@ const CALM: &str = "walk=0\ntricks=0\nfacts=0\nfood=20\nreact=0\n";
 
 #[test]
 fn left_click_hits_the_pet_instead_of_opening_the_hub() {
-    let pet = Pet::start_with("hit", CALM);
+    let pet = Pet::start_with("hit", &format!("{CALM}hits=1\n"));
     let w = pet.window();
     assert!(wait_for(5, || is_visible(w)));
     std::thread::sleep(Duration::from_millis(1200));

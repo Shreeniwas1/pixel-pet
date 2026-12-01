@@ -21,7 +21,7 @@ pub(crate) const SIZES: [f32; 3] = [0.75, 1.0, 1.4]; // small, medium, large
 
 pub(crate) struct State {
     pub scale: f32, // DPI scale of the monitor the pet is on
-    pub stats_scale: f32, // DPI scale of the stats window
+    pub stats_size: (i32, i32), // the stats window's size at 100% scale, (0, 0) until resized
     pub max_scale: f32, // largest scale at which the tallest window fits the screen
     pub size: usize,
     pub tick: u32,
@@ -385,7 +385,7 @@ pub(crate) const NO_RECT: RECT = RECT { left: 0, top: 0, right: 0, bottom: 0 };
 
 pub(crate) static ST: Mutex<State> = Mutex::new(State {
     scale: 1.0,
-    stats_scale: 1.0,
+    stats_size: (0, 0),
     max_scale: 100.0,
     size: 1,
     tick: 0,
@@ -465,7 +465,7 @@ pub(crate) static ST: Mutex<State> = Mutex::new(State {
     walk_on: true,
     tricks_on: true,
     gravity: true,
-    click_hits: true,
+    click_hits: false,
     visit_on: true,
     dance_on: true,
     talk_on: true,

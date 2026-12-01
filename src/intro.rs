@@ -4,7 +4,7 @@
 pub const DONE: u8 = 255;
 
 pub const STEPS: [&str; 7] = [
-    "Hi! I'm your desk pet. Right-click me to open my hub.",
+    "Hi! I'm your desk pet. Click me to open my hub.",
     "Stroke me and I'll purr. Feed me from the hub. Leave me alone and I'll nap.",
     "The hub has six parts: Pet, Looks, Work, Tools, Show and Settings.",
     "Show picks what I display. There is a calculator, notes and VS Code too.",
