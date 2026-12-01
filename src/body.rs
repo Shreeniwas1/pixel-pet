@@ -109,6 +109,7 @@ pub(crate) struct Body {
     pub cursor: (f32, f32),
     pub last_ms: u32,
     pub emit: f32,
+    pub sparkle: f32, // seconds to the next bit of its trail
     pub seed: u32,
     pub key: u64,
     pub since: f32, // seconds since the last repaint
@@ -183,6 +184,7 @@ impl Body {
             cursor: (0.0, 0.0),
             last_ms: 0,
             emit: 0.0,
+            sparkle: 0.0,
             seed: 0x9e37_79b9,
             key: 0,
             since: 0.0,
@@ -508,21 +510,119 @@ pub(crate) fn gain(s: &mut State, n: u32) {
     }
     s.mood.on_level();
     sound::play(Sound::Level);
-    let b = &mut s.body;
-    let (x, y) = b.feet;
-    for i in 0..12 {
-        let a = i as f32 * 0.524;
-        let c = [PINK, UP_BLUE, GREEN, rgb(0xff, 0xe0, 0x66)][i % 4];
-        b.puff(Bit::Spark, x, y - 60.0, a.cos() * 140.0, a.sin() * 120.0 - 60.0, 160.0, 1.1, c);
+    let (from, to) = (wardrobe::level(before), wardrobe::level(s.xp));
+    let party = (from + 1..=to).map(levels::milestone).max().unwrap_or(0);
+    fireworks(s, if party == 2 { 3 } else { 1 });
+    if party > 0 {
+        celebrate(s, true);
     }
-    if s.talk_on && presence::chatty(s.minimal, s.hidden) {
-        let text = match wardrobe::unlocked(before, s.xp) {
-            Some(h) => format!("Level {}! I can wear the {} now.", wardrobe::level(s.xp), h.to_lowercase()),
-            None => format!("Level {}!", wardrobe::level(s.xp)),
-        };
+    // a new trail is put on straight away
+    if let Some(t) = (1..=levels::TRAILS.len()).rev().find(|t| levels::TRAILS[t - 1].0 > from && levels::TRAILS[t - 1].0 <= to) {
+        s.trail = t;
+    }
+    let new: Vec<String> = (from + 1..=to).flat_map(levels::brings).collect();
+    let text = if !new.is_empty() {
+        format!("Level {to}! New: {}.", list_words(&new))
+    } else {
+        match levels::surprise(to) {
+            levels::Surprise::Treat => {
+                let food = (s.body.rnd() * FOODS.len() as f32) as usize;
+                let feet = s.body.feet;
+                feed(s, food, feet, feet.1, None);
+                format!("Level {to}! A treat, just for me!")
+            }
+            levels::Surprise::Flower => {
+                let i = (s.body.rnd() * s.garden.picked.len() as f32) as usize % s.garden.picked.len();
+                s.garden.picked[i] += 1;
+                format!("Level {to}! I put a {} on the shelf.", garden::SEEDS[i].name.to_lowercase())
+            }
+            levels::Surprise::Dance => {
+                react(s, Clip::Dance);
+                format!("Level {to}! Level-up dance!")
+            }
+            levels::Surprise::Fireworks => {
+                fireworks(s, 2);
+                format!("Level {to}! Fireworks!")
+            }
+        }
+    };
+    if party == 2 {
+        let text = if to == levels::MAX { "LEVEL 100! I'm a LEGEND. Thank you for looking after me.".to_string() } else { format!("{text} What a party!") };
+        if s.talk_on && presence::chatty(s.minimal, s.hidden) {
+            say_text(s, &text, 20);
+        }
+    } else if s.talk_on && presence::chatty(s.minimal, s.hidden) {
         say_text(s, &text, 16);
     }
     save_cfg(s);
+}
+
+/// "a, b and c".
+pub(crate) fn list_words(v: &[String]) -> String {
+    match v {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// Rings of sparks over its head, `rings` of them, each a little higher and wider.
+fn fireworks(s: &mut State, rings: u32) {
+    let b = &mut s.body;
+    let (x, y) = b.feet;
+    let gold = rgb(0xff, 0xe0, 0x66);
+    for r in 0..rings {
+        let n = 12 - r as usize * 2;
+        let (up, wide) = (60.0 + r as f32 * 34.0, 1.0 + r as f32 * 0.35);
+        for i in 0..n {
+            let a = i as f32 * std::f32::consts::TAU / n as f32 + r as f32 * 0.3;
+            let c = [PINK, UP_BLUE, GREEN, gold, TOMATO][(i + r as usize) % 5];
+            b.puff(Bit::Spark, x, y - up, a.cos() * 140.0 * wide, a.sin() * 120.0 * wide - 60.0, 160.0, 1.1 + r as f32 * 0.2, c);
+        }
+    }
+}
+
+/// What follows it about as it walks: a few bits behind it now and then.
+fn trail(s: &mut State, clip: Clip, pet: &Pet, px: f32, dt: f32) {
+    let kind = levels::worn_trail(s.trail, wardrobe::level(s.xp));
+    if kind == 0 || s.minimal || s.hidden || s.menu {
+        return;
+    }
+    if !matches!(clip, Clip::Walk | Clip::Run | Clip::Flying | Clip::Soar | Clip::Dash | Clip::Surf | Clip::Glide) {
+        s.body.sparkle = 0.0;
+        return;
+    }
+    let b = &mut s.body;
+    b.sparkle -= dt;
+    if b.sparkle > 0.0 {
+        return;
+    }
+    b.sparkle = if clip == Clip::Walk { 0.16 } else { 0.08 };
+    let (x, y) = b.feet;
+    let (w, h) = (pet.w() as f32 * px, pet.h() as f32 * px);
+    let f = b.facing as f32;
+    let (r1, r2) = (b.rnd() - 0.5, b.rnd());
+    let (bx, by) = (x - f * w * (0.35 + 0.2 * r2), y - h * (0.15 + 0.5 * r2));
+    let gold = rgb(0xff, 0xe0, 0x66);
+    let rainbow = [rgb(0xe8, 0x48, 0x5a), rgb(0xff, 0x9a, 0x3a), gold, GREEN, UP_BLUE, rgb(0x9a, 0x6a, 0xe8)];
+    match kind {
+        1 => b.puff(Bit::Spark, bx, by, r1 * 20.0, -24.0, 0.0, 0.7, if r2 < 0.5 { gold } else { CREAM }),
+        2 => b.puff(Bit::Heart, bx, by, r1 * 16.0, -30.0, 0.0, 0.9, PINK),
+        3 => b.puff(Bit::Note, bx, by, r1 * 16.0, -28.0, 0.0, 0.9, if r2 < 0.5 { UP_BLUE } else { PINK }),
+        4 => {
+            // a band of colour, top to bottom, left where it was
+            let n = (b.t * 20.0) as usize;
+            for k in 0..3 {
+                b.puff(Bit::Dust, x - f * w * 0.4, y - h * (0.25 + 0.12 * k as f32), -f * 6.0, 0.0, 0.0, 0.6, rainbow[(n + k) % rainbow.len()]);
+            }
+        }
+        _ => {
+            b.puff(Bit::Spark, bx, by, r1 * 30.0, -36.0, 40.0, 0.9, gold);
+            if r2 < 0.25 {
+                b.puff(Bit::Burst, bx, by, 0.0, 0.0, 0.0, 0.2, gold);
+            }
+        }
+    }
 }
 
 /// The hat it has on: the one chosen, unless the day or the night asks for another.
@@ -2082,6 +2182,7 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
         }
         emit(&mut s.body, clip, pet, px, dt);
         weather(s, pet, px, dt);
+        trail(s, clip, pet, px, dt);
         if let (Some(len), true) = (clip.secs(), s.body.clip == Some(clip)) {
             if s.body.t >= len {
                 finished(s, clip, cursor.0);

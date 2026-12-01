@@ -42,6 +42,8 @@ pub(crate) struct HubView {
     pub food: f32,
     pub xp: u32,
     pub hat: usize,
+    pub trail: usize,
+    pub wardrobe_tab: u8,
     pub guide: bool, // first-run tour still running: explain the tiles
     pub seasons: (bool, bool), // on, southern half of the world
     pub birthday: String,
@@ -102,6 +104,10 @@ const TAB_H: i32 = 22;
 const PET_COLS: i32 = 4;
 const TABS: i32 = 4; // in a row
 const PET_TILE_H: i32 = 70;
+/// The wardrobe: five hats to a row, under the level, what comes next, and the tabs.
+const HAT_COLS: i32 = 5;
+const HAT_TILE_H: i32 = 56;
+const WARDROBE_TOP: i32 = 80;
 const FOOD_TILE_H: i32 = 74;
 const BAR_ROW: i32 = 22;
 pub(crate) const GROUP_ROW: i32 = 42;
@@ -201,7 +207,10 @@ pub(crate) fn page_height(page: u8, x: Extra, u: &dyn Fn(i32) -> i32) -> i32 {
         }
         PAGE_KEYS => keys::ACTIONS.len() as i32 * u(OPT_ROW) + u(34),
         PAGE_LAUNCH => (launch::MOST as i32 + 2) * u(OPT_ROW) + u(34),
-        PAGE_WARDROBE => u(40) + 3 * u(PET_TILE_H) + 2 * gap,
+        PAGE_WARDROBE => {
+            let rows = (wardrobe::HATS.len() as i32 + HAT_COLS - 1) / HAT_COLS;
+            u(WARDROBE_TOP) + rows * u(HAT_TILE_H) + (rows - 1) * gap
+        }
         PAGE_GARDEN => garden::height(u),
         PAGE_FEED => u(FOOD_TILE_H) + gap + 3 * u(BAR_ROW) + u(20),
         PAGE_OPTIONS => (OPTION_GROUPS.len() as i32 - GROUP_LISTED as i32 + 1) * u(GROUP_ROW) + u(UPDATE_GAP),
@@ -463,7 +472,7 @@ fn tiles_of(page: u8, ms: &HubView) -> Vec<Tile> {
         PAGE_LOOKS => vec![
             ("CHARACTER", &ICON_PETS, PINK, MAct::Pets, name(ms.pet)),
             ("FRIEND", &HEART, TOMATO, MAct::PickFriend, if ms.friend > 0 { name(ms.friend - 1) } else { "NONE".to_string() }),
-            ("WARDROBE", &ICON_HAT, gold, MAct::Wardrobe, format!("LEVEL {}", wardrobe::level(ms.xp))),
+            ("WARDROBE", &ICON_HAT, gold, MAct::Wardrobe, format!("LV {} {}", wardrobe::level(ms.xp), levels::title(wardrobe::level(ms.xp)))),
             ("THEME, SIZE", &ICON_OPTS, UP_BLUE, MAct::Group(GROUP_LOOK), THEMES[ms.theme.min(THEMES.len() - 1)].name.to_uppercase()),
             ("MAKE ONE", &ICON_PEN, ALERT_ORANGE, MAct::Maker, "DRAW YOUR OWN".to_string()),
             ("PACKS", &ICON_PACK, GREEN, MAct::Packs, if ms.packs.is_empty() { "NEW CHARACTERS".to_string() } else { format!("{} IMPORTED", ms.packs.len()) }),
@@ -529,6 +538,8 @@ pub(crate) unsafe fn hub_view() -> HubView {
             food: s.mood.food,
             xp: s.xp,
             hat: wardrobe::worn(s.hat, s.xp),
+            trail: levels::worn_trail(s.trail, wardrobe::level(s.xp)),
+            wardrobe_tab: s.wardrobe_tab,
             guide: s.intro != crate::intro::DONE,
             seasons: (s.seasons_on, s.south),
             files_on: s.files_on,
@@ -899,33 +910,87 @@ pub(crate) unsafe fn draw_hub(dc: HDC, art: &mut Surface, scale: f32, ox: i32, b
                 text_at(dc, if ms.pack_note.is_empty() { hint } else { &ms.pack_note }, &mut hr, DT_WORDBREAK);
             }
             PAGE_WARDROBE => {
+                let lv = wardrobe::level(ms.xp);
                 SetTextColor(dc, theme().accent);
                 let mut lr = rc(ix + u(4), top, iw, u(18));
-                text_at(dc, &format!("LEVEL {}", wardrobe::level(ms.xp)), &mut lr, DT_SINGLELINE | DT_VCENTER);
+                text_at(dc, &format!("LEVEL {lv}  {}", levels::title(lv)), &mut lr, DT_SINGLELINE | DT_VCENTER);
                 SetTextColor(dc, theme().hint);
                 let mut rr = rc(ix, top, iw - u(4), u(18));
-                text_at(dc, &format!("{} / {} XP", ms.xp, wardrobe::needed(wardrobe::level(ms.xp) + 1)), &mut rr, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+                let xp = if lv >= levels::MAX { format!("{} XP, THE TOP", ms.xp) } else { format!("{} / {} XP", ms.xp, wardrobe::needed(lv + 1)) };
+                text_at(dc, &xp, &mut rr, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
                 fill(dc, ix, top + u(20), iw, u(10), theme().panel_light);
                 fill(dc, ix, top + u(20), (iw as f32 * wardrobe::progress(ms.xp)) as i32, u(10), theme().accent);
-                let tw = (iw - (PET_COLS - 1) * gap) / PET_COLS;
-                let th = u(PET_TILE_H);
                 let small = CreateFontW(-u(11), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 3, 49, wide("Consolas").as_ptr());
                 let old = SelectObject(dc, small);
-                for (i, hat) in wardrobe::HATS.iter().enumerate() {
-                    let r = rc(ix + (i as i32 % PET_COLS) * (tw + gap), top + u(40) + (i as i32 / PET_COLS) * (th + gap), tw, th);
-                    let open = wardrobe::worn(i, ms.xp) == i;
-                    tile(dc, r, theme().panel_edge, i == ms.hat);
-                    if !hat.grid.is_empty() {
-                        let p = u(4);
-                        let (w, h) = (hat.grid[0].len() as i32 * p, hat.grid.len() as i32 * p);
-                        let shade = theme().panel_light;
-                        sprite(dc, hat.grid, r.left + (tw - w) / 2, r.top + u(6) + (u(40) - h) / 2, p, &|c| if open { pet_color(c) } else { pet_color(c).map(|_| shade) });
+                // what the road brings next
+                SetTextColor(dc, CREAM);
+                let mut nr = rc(ix + u(4), top + u(33), iw - u(8), u(16));
+                let next = match levels::next(lv) {
+                    Some((at, what)) => format!("NEXT, LEVEL {at}: {what}"),
+                    None => "EVERYTHING UNLOCKED. LEGEND!".to_string(),
+                };
+                text_at(dc, &next, &mut nr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                // hats or trails
+                let tw2 = (iw - gap) / 2;
+                for (t, name) in ["HATS", "TRAILS"].into_iter().enumerate() {
+                    let r = rc(ix + t as i32 * (tw2 + gap), top + u(52), tw2, u(22));
+                    let on = ms.wardrobe_tab as usize == t;
+                    fill(dc, r.left, r.top, tw2, r.bottom - r.top, if on { theme().accent } else { theme().panel_edge });
+                    fill(dc, r.left + u(2), r.top + u(2), tw2 - u(4), r.bottom - r.top - u(4), if on { theme().accent } else { theme().panel });
+                    SetTextColor(dc, if on { theme().ink } else { CREAM });
+                    let mut tr = r;
+                    text_at(dc, name, &mut tr, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+                    mrects.push((r, MAct::WardrobeTab(t as u8)));
+                }
+                let gtop = top + u(WARDROBE_TOP);
+                let tw = (iw - (HAT_COLS - 1) * gap) / HAT_COLS;
+                let th = u(HAT_TILE_H);
+                let at = |i: usize| rc(ix + (i as i32 % HAT_COLS) * (tw + gap), gtop + (i as i32 / HAT_COLS) * (th + gap), tw, th);
+                if ms.wardrobe_tab == 0 {
+                    for (i, hat) in wardrobe::HATS.iter().enumerate() {
+                        let r = at(i);
+                        let open = wardrobe::worn(i, ms.xp) == i;
+                        tile(dc, r, theme().panel_edge, i == ms.hat);
+                        if !hat.grid.is_empty() {
+                            let p = u(3);
+                            let (w, h) = (hat.grid[0].len() as i32 * p, hat.grid.len() as i32 * p);
+                            let shade = theme().panel_light;
+                            sprite(dc, hat.grid, r.left + (tw - w) / 2, r.top + u(4) + (u(32) - h) / 2, p, &|c| if open { pet_color(c) } else { pet_color(c).map(|_| shade) });
+                        }
+                        SetTextColor(dc, if i == ms.hat { GREEN } else if open { CREAM } else { theme().dim });
+                        let mut nr = rc(r.left, r.bottom - u(17), tw, u(15));
+                        let name = if open { hat.name.to_string() } else { format!("LV {}", hat.level) };
+                        text_at(dc, &name, &mut nr, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+                        mrects.push((r, MAct::Wear(i)));
                     }
-                    SetTextColor(dc, if i == ms.hat { GREEN } else if open { CREAM } else { theme().dim });
-                    let mut nr = rc(r.left, r.bottom - u(18), tw, u(16));
-                    let name = if open { hat.name.to_string() } else { format!("LEVEL {}", hat.level) };
-                    text_at(dc, &name, &mut nr, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-                    mrects.push((r, MAct::Wear(i)));
+                } else {
+                    let gold = rgb(0xff, 0xe0, 0x66);
+                    let looks: [&[u32]; 6] = [&[], &[gold, CREAM], &[PINK], &[UP_BLUE, PINK], &[TOMATO, ALERT_ORANGE, gold, GREEN, UP_BLUE, rgb(0x9a, 0x6a, 0xe8)], &[gold]];
+                    for t in 0..=levels::TRAILS.len() {
+                        let r = at(t);
+                        let open = t == 0 || levels::has_trail(lv, t);
+                        tile(dc, r, theme().panel_edge, t == ms.trail);
+                        // a few dots in its colours, rising to the right
+                        let p = u(4);
+                        for k in 0..6 {
+                            let c = if open { looks[t].get(k % looks[t].len().max(1)).copied() } else { looks[t].first().map(|_| theme().panel_light) };
+                            if let Some(c) = c {
+                                fill(dc, r.left + u(8) + k as i32 * (tw - u(16) - p) / 5, r.top + u(26) - (k as i32 % 3) * u(5), p, p, c);
+                            }
+                        }
+                        SetTextColor(dc, if t == ms.trail { GREEN } else if open { CREAM } else { theme().dim });
+                        let mut nr = rc(r.left, r.bottom - u(17), tw, u(15));
+                        let name = match t {
+                            0 => "NONE".to_string(),
+                            _ if open => levels::TRAILS[t - 1].1.to_string(),
+                            _ => format!("LV {}", levels::TRAILS[t - 1].0),
+                        };
+                        text_at(dc, &name, &mut nr, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
+                        mrects.push((r, MAct::WearTrail(t)));
+                    }
+                    SetTextColor(dc, theme().hint);
+                    let mut hr = rc(ix + u(4), at(levels::TRAILS.len()).bottom + gap, iw - u(8), u(40));
+                    text_at(dc, "A trail follows the pet as it walks and runs.", &mut hr, DT_WORDBREAK);
                 }
                 SelectObject(dc, old);
                 DeleteObject(small);

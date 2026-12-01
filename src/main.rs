@@ -25,6 +25,7 @@ mod gfx;
 mod history;
 mod hub;
 mod hush;
+mod levels;
 mod instance;
 mod intro;
 mod json;

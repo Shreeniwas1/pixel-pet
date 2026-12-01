@@ -629,6 +629,14 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
                 save_cfg(&s);
             }
         }
+        MAct::WearTrail(t) => {
+            let mut s = ST.lock().unwrap();
+            if t == 0 || levels::worn_trail(t, wardrobe::level(s.xp)) == t {
+                s.trail = t;
+                save_cfg(&s);
+            }
+        }
+        MAct::WardrobeTab(t) => ST.lock().unwrap().wardrobe_tab = t,
         MAct::Calc => {
             reanchor(hwnd, close_menu);
             tools::show_calc();
@@ -939,6 +947,18 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 11 => open_code(hwnd),
                 12 => clips::show(),
                 95 if std::env::var_os("PIXEL_PET_TEST").is_some() => maker::show(),
+                93 if std::env::var_os("PIXEL_PET_TEST").is_some() => {
+                    // the hub open at a page the test gives (low byte), and a wardrobe tab (next byte)
+                    let (page, tab) = ((lp & 0xFF) as u8, ((lp >> 8) & 0xFF) as u8);
+                    reanchor(hwnd, |s| {
+                        s.menu = true;
+                        s.menu_ticks = 0;
+                        s.page = page;
+                        s.wardrobe_tab = tab;
+                    });
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                92 if std::env::var_os("PIXEL_PET_TEST").is_some() => body::gain(&mut ST.lock().unwrap(), lp as u32),
                 96 if std::env::var_os("PIXEL_PET_TEST").is_some() => {
                     // a focus round, running now
                     let mut s = ST.lock().unwrap();

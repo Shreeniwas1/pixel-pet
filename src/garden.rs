@@ -155,7 +155,28 @@ impl Garden {
 }
 
 /// Things for the room, and the level that brings each.
-pub(crate) const ROOM: [(&str, u32); 4] = [("A RUG", 2), ("A LAMP", 4), ("BOOKS", 6), ("A PICTURE", 9)];
+pub(crate) const ROOM: [(&str, u32); 12] = [
+    ("A RUG", 2),
+    ("A LAMP", 4),
+    ("BOOKS", 6),
+    ("A PICTURE", 9),
+    ("A PLANT", 13),
+    ("A CLOCK", 17),
+    ("FAIRY LIGHTS", 25),
+    ("A FISH BOWL", 33),
+    ("A TROPHY", 40),
+    ("A TELESCOPE", 55),
+    ("A DISCO BALL", 70),
+    ("A GOLDEN RUG", 95),
+];
+const PLANT: usize = 4;
+const CLOCK: usize = 5;
+const LIGHTS: usize = 6;
+const BOWL: usize = 7;
+const TROPHY: usize = 8;
+const SCOPE: usize = 9;
+const DISCO: usize = 10;
+const GOLD_RUG: usize = 11;
 
 pub(crate) fn has(level: u32, i: usize) -> bool {
     level >= ROOM[i].1
@@ -178,6 +199,12 @@ const BUD: [&[u8]; 6] = [b"...X...", b"..XXX..", b"...g...", b"gg.g.gg", b".gggg
 const FLOWER: [&[u8]; 8] = [b"..X.X..", b".XXXXX.", b"XXXYXXX", b".XXXXX.", b"..XgX..", b"gg.g.gg", b".ggggg.", b"...g..."];
 const CACTUS: [&[u8]; 8] = [b"...X...", b"..XYX..", b".jjjjj.", b".jjjjj.", b"jjjjjjj", b"j.jjj.j", b"..jjj..", b"..jjj.."];
 const TOMATO_PLANT: [&[u8]; 8] = [b"...g...", b".XX.gg.", b"XXXX.g.", b"XXXXggg", b".XXg.XX", b"gg.gXXX", b".ggggXX", b"...g..."];
+const HOUSEPLANT: [&[u8]; 10] = [b"..g.g..", b".gjgjg.", b"gjg.gjg", b".gjgjg.", b"..gjg..", b"...j...", b".KKKKK.", b".KCCCK.", b".KCCCK.", b"..KKK.."];
+const CLOCK_ART: [&[u8]; 7] = [b"..KKK..", b".KWWWK.", b"KWWKWWK", b"KWWKKWK", b"KWWWWWK", b".KWWWK.", b"..KKK.."];
+const FISH_BOWL: [&[u8]; 8] = [b"..KKKKK..", b".KcccccK.", b"KcccccccK", b"KccOccccK", b"KcOOOcccK", b"KccOccccK", b".KdddddK.", b"..KKKKK.."];
+const TROPHY_ART: [&[u8]; 7] = [b"KKKKKKK", b"KAAAAAK", b"KAiAAAK", b".KAAAK.", b"..KaK..", b"..KaK..", b".KKKKK."];
+const SCOPE_ART: [&[u8]; 10] = [b".KK......", b"KmmK.....", b".KmmK....", b"..KmmK...", b"...KmmK..", b"....KKK..", b".....K...", b"....K.K..", b"...K...K.", b"..K.....K"];
+const DISCO_ART: [&[u8]; 7] = [b"..KKK..", b".KVWVK.", b"KVWVWVK", b"KWVWVWK", b"KVWVWVK", b".KVWVK.", b"..KKK.."];
 const LAMP: [&[u8]; 12] = [b".KKKKK.", b"KYYYYYK", b"KYYYYYK", b"KKKKKKK", b"...K...", b"...K...", b"...K...", b"...K...", b"...K...", b"...K...", b"..KKK..", b".KKKKK."];
 
 fn plant_art(seed: u8, stage: u8) -> &'static [&'static [u8]] {
@@ -256,7 +283,19 @@ pub(crate) unsafe fn draw(dc: HDC, art: &mut Surface, mrects: &mut Vec<(RECT, MA
     for k in 1..6 {
         fill(dc, ix + k * iw / 6, top + rh - floor_h, 1.max(u(1)), floor_h, rgb(0x86, 0x5a, 0x38));
     }
-    // the window shows the time of day and the season
+    // fairy lights along the top of the wall
+    if has(v.level, LIGHTS) {
+        let bulbs = [TOMATO, rgb(0xff, 0xe0, 0x66), GREEN, UP_BLUE, PINK];
+        let mut x = ix + u(6);
+        let mut n = 0;
+        while x < ix + iw - u(6) {
+            let sag = ((n % 4) as i32 - 2).abs(); // a little dip between the hooks
+            fill(dc, x, top + u(3) + sag * p / 2, u(8), 1.max(u(1)), PET_INK);
+            fill(dc, x + u(3), top + u(4) + sag * p / 2, p, p, bulbs[n % bulbs.len()]);
+            x += u(8);
+            n += 1;
+        }
+    }
     let (wx, wy, ww, wh) = (ix + u(12), top + u(12), u(78), u(56));
     fill(dc, wx - u(3), wy - u(3), ww + u(6), wh + u(6), CREAM);
     fill(dc, wx, wy, ww, wh, sky(v.look.daytime));
@@ -285,6 +324,20 @@ pub(crate) unsafe fn draw(dc: HDC, art: &mut Surface, mrects: &mut Vec<(RECT, MA
     fill(dc, wx + ww / 2 - u(1), wy, u(3), wh, CREAM);
     fill(dc, wx, wy + wh / 2 - u(1), ww, u(3), CREAM);
 
+    let sp = u(3); // one pixel of the things in the room
+    if has(v.level, CLOCK) {
+        sprite(dc, &CLOCK_ART, wx + ww + u(14), top + u(16), sp, &pet_color);
+    }
+    if has(v.level, DISCO) {
+        // it hangs from the ceiling, and throws spots of light on the wall
+        let dx = ix + iw / 2 - 7 * sp / 2;
+        fill(dc, ix + iw / 2 - u(1) / 2, top, 1.max(u(1)), u(8), PET_INK);
+        sprite(dc, &DISCO_ART, dx, top + u(8), sp, &pet_color);
+        for (k, (ox, oy)) in [(-60, 40), (-34, 70), (44, 30), (70, 62), (-80, 20), (24, 80)].into_iter().enumerate() {
+            fill(dc, ix + iw / 2 + u(ox), top + u(oy), p, p, [PINK, UP_BLUE, rgb(0xff, 0xe0, 0x66)][k % 3]);
+        }
+    }
+
     // the shelf, with what was picked
     let (sx, sy, sw) = (ix + iw - u(128), top + u(40), u(116));
     fill(dc, sx, sy, sw, u(4), rgb(0x86, 0x5a, 0x38));
@@ -296,8 +349,14 @@ pub(crate) unsafe fn draw(dc: HDC, art: &mut Surface, mrects: &mut Vec<(RECT, MA
         }
         at += u(4);
     }
+    let shelf_end = if has(v.level, TROPHY) {
+        sprite(dc, &TROPHY_ART, sx + sw - 7 * sp - u(2), sy - 7 * sp, sp, &pet_color);
+        sx + sw - 7 * sp - u(4)
+    } else {
+        sx + sw
+    };
     for (seed, n) in v.garden.picked.iter().enumerate().filter(|(_, n)| **n > 0) {
-        if at + u(14) > sx + sw {
+        if at + u(14) > shelf_end {
             break;
         }
         let s = &SEEDS[seed];
@@ -322,8 +381,19 @@ pub(crate) unsafe fn draw(dc: HDC, art: &mut Surface, mrects: &mut Vec<(RECT, MA
     }
     let feet_y = top + rh - u(8);
     if has(v.level, 0) {
-        fill(dc, ix + iw / 2 - u(56), feet_y - u(4), u(112), u(8), TOMATO);
-        fill(dc, ix + iw / 2 - u(50), feet_y - u(2), u(100), u(4), rgb(0xff, 0xe0, 0x66));
+        let gold = has(v.level, GOLD_RUG);
+        fill(dc, ix + iw / 2 - u(56), feet_y - u(4), u(112), u(8), if gold { rgb(0xf0, 0xbe, 0x4a) } else { TOMATO });
+        fill(dc, ix + iw / 2 - u(50), feet_y - u(2), u(100), u(4), if gold { CREAM } else { rgb(0xff, 0xe0, 0x66) });
+    }
+    // under the window: a plant, the fish bowl, the telescope looking out
+    if has(v.level, PLANT) {
+        sprite(dc, &HOUSEPLANT, ix + u(8), feet_y - HOUSEPLANT.len() as i32 * sp, sp, &pet_color);
+    }
+    if has(v.level, BOWL) {
+        sprite(dc, &FISH_BOWL, ix + u(34), feet_y - FISH_BOWL.len() as i32 * sp, sp, &pet_color);
+    }
+    if has(v.level, SCOPE) {
+        sprite(dc, &SCOPE_ART, ix + u(64), feet_y - SCOPE_ART.len() as i32 * sp, sp, &pet_color);
     }
     if has(v.level, 1) {
         let lp = u(3);
@@ -482,7 +552,12 @@ mod tests {
     fn the_room_fills_up_level_by_level() {
         assert_eq!(next_thing(1), Some(("A RUG", 2)));
         assert!(has(2, 0) && !has(2, 1));
-        assert_eq!(next_thing(9), None);
-        assert!((0..ROOM.len()).all(|i| has(9, i)));
+        assert_eq!(next_thing(9), Some(("A PLANT", 13)));
+        assert_eq!(next_thing(95), None);
+        assert!((0..ROOM.len()).all(|i| has(95, i)));
+        assert!(ROOM.windows(2).all(|w| w[0].1 < w[1].1), "in order of level");
+        for art in [&HOUSEPLANT[..], &CLOCK_ART, &FISH_BOWL, &TROPHY_ART, &SCOPE_ART, &DISCO_ART] {
+            assert!(art.iter().all(|r| r.len() == art[0].len() && r.iter().all(|c| *c == b'.' || pet_color(*c).is_some())));
+        }
     }
 }
