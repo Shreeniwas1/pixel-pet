@@ -27,6 +27,13 @@ Free and open source. One small program, no installer, no account, no telemetry.
 
 ## New in 1.0.5
 
+- **Levels all the way to 100.** Something new comes at least every six levels: ten new hats (pirate, chef, grad
+  cap, knight, antenna, dragon horns, jester, star, phoenix and a legend crown at 100), eight new things for the
+  pet's room, trails that follow it as it walks (sparkles, hearts, notes, rainbow, gold stars) and a title every ten
+  levels. A level with nothing new brings a surprise, and round levels are a party.
+- **A history page in Stats.** A heatmap of thirteen weeks of focus, this week against last week, your records, and
+  when your day starts and ends. The mouse counts as well as the keyboard, and so does a film playing.
+- **AI tokens in Stats without the bubble.** The Stats window always shows them; the option only switches the bubble.
 - **Throws come down smoothly.** The pet no longer jumps partway down after you throw it.
 - **Food is never lost in mid-air.** Food given while the pet is flying is served once it lands, and food beside
   the pet stays where it was when you throw the pet.
@@ -87,12 +94,14 @@ Free and open source. One small program, no installer, no account, no telemetry.
   before things start.
 - **Screen time.** Which programs you had in front today and for how long, with the average per day. Time away
   from the keyboard does not count.
+- **History.** A heatmap of thirteen weeks of focus, this week against last week, personal records, and when your
+  day usually starts and ends.
 - **Build watcher.** Cheers when GitHub Actions pass and reels when they fail. Your own scripts can tell it too:
   `pixel-pet --tell pass my tests`.
 - **Coding buddy.** Types along when you do, thinks while Claude Code works, and tells you when it is done or asks
   something. It never sees what you type.
 - **AI token counter.** Today's and the last 7 days' tokens from Claude Code, Codex and OpenCode, read from the logs
-  already on your PC.
+  already on your PC. They are always in Stats; the bubble is up to you.
 
 ### Look after yourself
 
@@ -115,7 +124,8 @@ Free and open source. One small program, no installer, no account, no telemetry.
   drift past, it wears a scarf in winter, and a party hat on birthdays and New Year.
 - **A garden and a room.** Water three pots once a day and a seed flowers on the fourth. Flowers go on the shelf in
   the pet's room, which fills up as it levels.
-- **Levels and hats.** Looking after it earns experience, and levels unlock hats.
+- **Levels up to 100.** Looking after it earns experience. Levels bring hats, things for its room, trails that follow
+  it, titles, and surprises on the way.
 
 ### Make it yours
 
