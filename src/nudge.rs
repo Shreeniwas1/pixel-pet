@@ -3,7 +3,7 @@
 //! nothing is kept.
 
 /// Sites that pull you away, as their names show in a browser's title: (what to look for, name).
-const SITES: [(&str, &str); 14] = [
+pub(crate) const SITES: [(&str, &str); 14] = [
     ("youtube", "YouTube"),
     ("reddit", "Reddit"),
     ("instagram", "Instagram"),
@@ -28,7 +28,8 @@ pub(crate) const COOL: u32 = 180;
 /// What in front of the user pulls them away, if anything: one of the sites in a browser, or a
 /// program on their own list.
 pub(crate) fn distraction(exe: &str, title: &str, own: &[String]) -> Option<String> {
-    if crate::rules::is_listed(own, exe) {
+    // a browser as a whole is not a distraction (work happens in it too): only the sites are
+    if !crate::rules::is_browser(exe) && crate::rules::is_listed(own, exe) {
         let name = exe.rsplit_once('.').map_or(exe, |(n, _)| n);
         return Some(name.to_string());
     }
@@ -109,6 +110,10 @@ mod tests {
         let own = vec!["Discord.exe".to_string()];
         assert_eq!(distraction("discord.EXE", "#general", &own).as_deref(), Some("discord"));
         assert_eq!(distraction("Code.exe", "main.rs", &own), None);
+        // a browser on the list is not a distraction by itself, only its distracting sites are
+        let edge = vec!["msedge.exe".to_string()];
+        assert_eq!(distraction("msedge.exe", "LeetCode - Microsoft Edge", &edge), None);
+        assert_eq!(distraction("msedge.exe", "Reddit - Microsoft Edge", &edge).as_deref(), Some("Reddit"));
     }
 
     #[test]

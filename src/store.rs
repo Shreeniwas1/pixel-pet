@@ -67,6 +67,13 @@ pub(crate) fn load_cfg(s: &mut State) {
             "quietfocus" => s.quiet_focus = v != "0",
             "files" => s.files_on = v != "0",
             "nudge" => s.nudge_on = v != "0",
+            "hush" => s.hush_on = v != "0",
+            "hushed" => s.hushed = v != "0",
+            "block" => s.block_on = v != "0",
+            "blocksites" => s.block_sites = v.parse::<u32>().unwrap_or(crate::block::ALL_SITES) & crate::block::ALL_SITES,
+            "blockown" => s.block_own = v.split('|').filter_map(crate::block::site_key).take(crate::block::MOST_OWN).collect(),
+            "blockapps" => s.block_apps = v != "0",
+            "blockpass" => s.block_pass = v != "0",
             "calmfocus" => s.focus_calm = v != "0",
             "breathe" => s.breathe_len = v.parse::<usize>().unwrap_or(1).min(BREATHE_MINS.len() - 1),
             "mindful" => {
@@ -229,6 +236,10 @@ pub(crate) fn save_cfg(s: &State) {
             }
         );
         t.push_str(&format!("factsoff={}\n", topics_off_text(s.fact_off)));
+        t.push_str(&format!(
+            "hush={}\nhushed={}\nblock={}\nblocksites={}\nblockown={}\nblockapps={}\nblockpass={}\n",
+            s.hush_on as u8, s.hushed as u8, s.block_on as u8, s.block_sites, s.block_own.join("|"), s.block_apps as u8, s.block_pass as u8
+        ));
         t.push_str(&format!("breathe={}\nmindful={}:{}:{}\ncalmfocus={}\nnudge={}\ndistract={}\nscreen={}\n", s.breathe_len, s.mindful.0, s.mindful.1, s.mindful.2, s.focus_calm as u8, s.nudge_on as u8, s.distract.join("|"), s.screen_on as u8));
         t.push_str(&format!("seasons={}\nsouth={}\nbirthday={}\nborn={}\ngreeted={}\nseason={}\n", s.seasons_on as u8, s.south as u8, seasons::birthday_text(s.birthday), s.born, s.greeted, s.season_said));
         t.push_str(&format!("garden={}\nquiet={}:{}\nquietfocus={}\nquietmeet={}\nfiles={}\n", s.garden.to_text(), s.quiet_until, s.quiet_step, s.quiet_focus as u8, s.quiet_meetings as u8, s.files_on as u8));

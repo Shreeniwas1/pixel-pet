@@ -6,6 +6,7 @@ mod anim;
 mod art;
 mod autostart;
 mod ball;
+mod block;
 mod body;
 mod buddy;
 mod builds;
@@ -22,6 +23,7 @@ mod gallery;
 mod garden;
 mod gfx;
 mod hub;
+mod hush;
 mod instance;
 mod intro;
 mod json;
@@ -46,6 +48,7 @@ mod prelude;
 mod presence;
 mod rescue;
 mod rig;
+mod round;
 mod rules;
 mod screentime;
 mod seasons;
@@ -200,6 +203,8 @@ fn main() {
         tools::register(hinst);
         ball::register(hinst);
         treat::register(hinst);
+        #[cfg(windows)]
+        block::register(hinst);
         web::register(hinst);
 
         let hwnd = CreateWindowExW(

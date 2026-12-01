@@ -246,6 +246,20 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let b = (b.0 as i32 - wr.left, b.1 as i32 - wr.top);
         draw_way(dc, a, b, *way, pet.build == Build::Wheels, px, w, h);
     }
+    // minimal mode in a focus round: a ring of dots on the floor fills up as the round goes on, so
+    // the time can be seen at a glance without hovering. The back half lies behind the pet.
+    let ring = (minimal && fs.focus && fs.breath.is_none() && !ms.open && fs.total > 0).then(|| {
+        let accent = if !fs.running { theme().dim } else if fs.phase == 0 { TOMATO } else { GREEN };
+        let done = fs.total.saturating_sub(fs.remain) as f32 / fs.total as f32;
+        focus_ring(cw, ap_for(minimal, pet_size), done, accent, &u)
+    });
+    if let Some(r) = &ring {
+        for (dx, dy, c, back) in r {
+            if *back {
+                fill(dc, feet_x + dx, feet_y + dy, ap_for(minimal, pet_size), ap_for(minimal, pet_size), *c);
+            }
+        }
+    }
     let mut art = Surface { px: std::slice::from_raw_parts_mut(dots, (w * h) as usize), w, h };
     GdiFlush();
     let body_art = compose(pet, &rig);
@@ -258,7 +272,12 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
     blit(&mut art, &body_art, pet, &rig, (feet_x as f32, feet_y as f32), px as f32, facing);
 
-    let ap = ((if minimal { 2.0 } else { 3.0 }) * pet_size).round().max(1.0) as i32;
+    let ap = ap_for(minimal, pet_size);
+    for (dx, dy, c, back) in ring.iter().flatten() {
+        if !*back {
+            fill(dc, feet_x + dx, feet_y + dy, ap, ap, *c);
+        }
+    }
     if clip == Clip::Dizzy {
         // stars circling the head
         let (hx, hy) = (feet_x as f32, (feet_y - ch) as f32 - 1.5 * ap as f32);
@@ -660,6 +679,49 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
 
 /// A small speech bubble beside the pet's head, with a thin line along its bottom for how far
 /// something has got. Returns the space it takes.
+/// The size of the little things drawn around the pet.
+fn ap_for(minimal: bool, pet_size: f32) -> i32 {
+    ((if minimal { 2.0 } else { 3.0 }) * pet_size).round().max(1.0) as i32
+}
+
+/// Dots of the focus ring on the floor around a pet `cw` wide: (x and y from its feet, colour,
+/// behind the pet). They fill up clockwise from the back as `done` goes from 0 to 1.
+fn focus_ring(cw: i32, dot: i32, done: f32, accent: u32, u: &dyn Fn(i32) -> i32) -> Vec<(i32, i32, u32, bool)> {
+    const DOTS: usize = 28;
+    let (rx, ry) = ((cw / 2 + u(10)) as f32, u(4).max(dot + 1) as f32);
+    let lit = (done.clamp(0.0, 1.0) * DOTS as f32).round() as usize;
+    (0..DOTS)
+        .map(|i| {
+            // from the back middle, round to the right and the front
+            let a = -std::f32::consts::FRAC_PI_2 + i as f32 / DOTS as f32 * std::f32::consts::TAU;
+            let (x, y) = (rx * a.cos(), ry * a.sin());
+            let c = if i < lit { accent } else { theme().panel_light };
+            (x.round() as i32 - dot / 2, y.round() as i32 - dot / 2, c, y < 0.0)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod ring_tests {
+    use super::*;
+
+    #[test]
+    fn the_focus_ring_fills_with_the_round_and_stays_in_the_window() {
+        let u = |v: i32| v;
+        let empty = focus_ring(40, 2, 0.0, 1, &u);
+        let half = focus_ring(40, 2, 0.5, 1, &u);
+        let full = focus_ring(40, 2, 1.0, 1, &u);
+        let lit = |r: &[(i32, i32, u32, bool)]| r.iter().filter(|d| d.2 == 1).count();
+        assert_eq!((lit(&empty), lit(&half), lit(&full)), (0, 14, 28));
+        // it starts behind the pet and some of it is in front
+        assert!(half[0].3 && full.iter().any(|d| !d.3));
+        // within the room the pet's window has around its feet
+        for d in &full {
+            assert!(d.0.abs() <= 40 / 2 + 10 + 2 && d.1.abs() + 2 <= crate::body::PAD_BOTTOM, "{d:?}");
+        }
+    }
+}
+
 unsafe fn side_bubble(dc: HDC, label: &str, accent: u32, (done, total): (u64, u64), flipx: bool, (cx, cw, cy): (i32, i32, i32), u: &dyn Fn(i32) -> i32) -> RECT {
     let mut sz = SIZE { cx: 0, cy: 0 };
     let wl: Vec<u16> = label.encode_utf16().collect();

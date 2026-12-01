@@ -408,6 +408,39 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
             };
             save_cfg(&s);
         }
+        MAct::BlockSitesPage => ST.lock().unwrap().page = PAGE_BLOCK_SITES,
+        MAct::BlockOn | MAct::BlockApps | MAct::BlockPass | MAct::BlockSite(_) | MAct::BlockForget(_) => {
+            let mut s = ST.lock().unwrap();
+            match a {
+                MAct::BlockOn => {
+                    s.block_on = !s.block_on;
+                    if !s.block_on {
+                        crate::block::uncover();
+                    }
+                }
+                MAct::BlockApps => s.block_apps = !s.block_apps,
+                MAct::BlockPass => s.block_pass = !s.block_pass,
+                MAct::BlockSite(i) => s.block_sites ^= 1 << i,
+                MAct::BlockForget(i) if i < s.block_own.len() => drop(s.block_own.remove(i)),
+                _ => {}
+            }
+            save_cfg(&s);
+        }
+        MAct::BlockAdd => {
+            let copied = launch::copied_text();
+            let mut s = ST.lock().unwrap();
+            let text = match copied.as_deref().and_then(crate::block::site_key) {
+                None => "Copy the site's address first (like linkedin.com), then click here.".to_string(),
+                Some(k) if s.block_own.contains(&k) => format!("{k} is on the list already."),
+                Some(k) => {
+                    let said = format!("I will cover {k} in focus rounds.");
+                    s.block_own.push(k);
+                    save_cfg(&s);
+                    said
+                }
+            };
+            say_text(&mut s, &text, 12);
+        }
         MAct::FactTopic(t) => {
             let mut s = ST.lock().unwrap();
             let off = s.fact_off ^ (1 << t);
@@ -680,6 +713,10 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
                 ST.lock().unwrap().page = PAGE_FACTS;
                 return;
             }
+            if i == 53 {
+                ST.lock().unwrap().page = PAGE_BLOCK;
+                return;
+            }
             if i == 42 {
                 let mut s = ST.lock().unwrap();
                 quiet_next(&mut s, local_now().0);
@@ -760,6 +797,7 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
                 43 => s.quiet_focus = !s.quiet_focus,
                 44 => s.quiet_meetings = !s.quiet_meetings,
                 47 => s.nudge_on = !s.nudge_on,
+                52 => s.hush_on = !s.hush_on,
                 51 => s.breathe_len = (s.breathe_len + 1) % BREATHE_MINS.len(),
                 50 => s.focus_calm = !s.focus_calm,
                 49 => {
@@ -776,6 +814,9 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
                     let app = s.last_app.clone();
                     if rules::is_listed(&s.distract, &app) {
                         s.distract.retain(|e| !e.eq_ignore_ascii_case(&app));
+                    } else if rules::is_browser(&app) {
+                        // the whole browser would take work with it: the sites are chosen instead
+                        say_text(&mut s, "A browser has work in it too. Pick the distracting sites in Block distractions instead.", 14);
                     } else if !app.is_empty() && !app.contains('|') {
                         s.distract.push(app);
                     }
@@ -895,6 +936,15 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 10 => tools::show_notes(),
                 11 => open_code(hwnd),
                 12 => clips::show(),
+                95 if std::env::var_os("PIXEL_PET_TEST").is_some() => maker::show(),
+                96 if std::env::var_os("PIXEL_PET_TEST").is_some() => {
+                    // a focus round, running now
+                    let mut s = ST.lock().unwrap();
+                    s.focus = true;
+                    if !s.pomo_running {
+                        pomo_toggle(&mut s);
+                    }
+                }
                 94 if std::env::var_os("PIXEL_PET_TEST").is_some() => {
                     // food let go at a point the test gives, so it never moves the user's mouse
                     feed_at(hwnd, None, Some(((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32)));
@@ -1126,8 +1176,11 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 }
             }
             tools::save_note();
+            crate::block::uncover();
             {
-                let s = ST.lock().unwrap();
+                let mut s = ST.lock().unwrap();
+                // notifications the pet silenced come back when it goes
+                crate::hush::tend(false, &mut s.hushed);
                 save_cfg(&s);
                 save_usage(&s);
                 save_todos(&s);
