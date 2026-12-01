@@ -59,6 +59,105 @@ pub(crate) struct Draft {
     tricks: [usize; 3], // numbers in ACTS
     voice: usize,
     likes: usize,
+    poses: Vec<u8>, // its own move: numbers in POSES, one after another
+    speed: usize,   // of SPEEDS
+}
+
+// ---- its own move: poses one after another, played smoothly from one to the next ----
+
+/// What a pose changes, and what it is when it changes nothing.
+const FIELDS: [(&str, f32); 16] = [
+    ("dx", 0.0), ("dy", 0.0), ("sx", 1.0), ("sy", 1.0), ("rot", 0.0), ("leg1", 0.0), ("lift1", 0.0), ("leg2", 0.0),
+    ("lift2", 0.0), ("crouch", 0.0), ("arm1", 10.0), ("arm2", 10.0), ("heady", 0.0), ("mouth", 0.0), ("reach", 1.0), ("look", 0.0),
+];
+
+/// A pose to put in a move: its name, a short name for the strip, what it changes, its eyes.
+pub(crate) struct Pose {
+    pub name: &'static str,
+    pub short: &'static str,
+    set: &'static [(&'static str, f32)],
+    eyes: &'static str,
+}
+
+const fn pose(name: &'static str, short: &'static str, set: &'static [(&'static str, f32)], eyes: &'static str) -> Pose {
+    Pose { name, short, set, eyes }
+}
+
+pub(crate) const POSES: [Pose; 16] = [
+    pose("STAND", "STAND", &[], "open"),
+    pose("ARMS UP", "UP", &[("arm1", 165.0), ("arm2", 165.0), ("mouth", 0.5)], "happy"),
+    pose("WAVE", "WAVE", &[("arm2", 160.0), ("mouth", 0.3)], "happy"),
+    pose("CROUCH", "DUCK", &[("crouch", 0.8), ("sy", 0.82), ("arm1", 40.0), ("arm2", 40.0)], "open"),
+    pose("JUMP", "JUMP", &[("dy", 9.0), ("lift1", 1.6), ("lift2", 1.6), ("arm1", 150.0), ("arm2", 150.0), ("sy", 1.12)], "wide"),
+    pose("LEAN BACK", "BACK", &[("rot", -16.0), ("arm1", 30.0), ("arm2", 30.0)], "open"),
+    pose("LEAN FWD", "FWD", &[("rot", 16.0), ("arm2", 60.0)], "open"),
+    pose("SQUASH", "SQSH", &[("sy", 0.7), ("sx", 1.25)], "closed"),
+    pose("STRETCH", "TALL", &[("sy", 1.3), ("sx", 0.85), ("arm1", 175.0), ("arm2", 175.0)], "open"),
+    pose("KICK", "KICK", &[("leg2", 2.6), ("lift2", 2.0), ("arm1", 70.0), ("arm2", -30.0), ("rot", -6.0)], "angry"),
+    pose("BOW", "BOW", &[("rot", 24.0), ("heady", 1.2), ("arm1", 30.0), ("arm2", 30.0)], "closed"),
+    pose("SHOUT", "SHOUT", &[("mouth", 1.0), ("arm1", 110.0), ("arm2", 110.0), ("sy", 1.06)], "wide"),
+    pose("PUNCH", "PUNCH", &[("arm2", 90.0), ("reach", 1.7), ("dx", 2.0), ("rot", 6.0)], "angry"),
+    pose("HAPPY", "HAPPY", &[("dy", 2.0), ("mouth", 0.7), ("arm1", 40.0), ("arm2", 40.0)], "happy"),
+    pose("SLEEPY", "SLEEP", &[("heady", 1.0), ("sy", 0.94), ("arm1", 4.0), ("arm2", 4.0)], "closed"),
+    pose("LOOK BACK", "LOOK", &[("look", -1.0), ("rot", -4.0), ("heady", -0.3)], "open"),
+];
+
+/// How long each pose takes.
+const SPEEDS: [(&str, f32); 3] = [("SLOW", 0.75), ("NORMAL", 0.5), ("FAST", 0.32)];
+/// A move has this many poses at most.
+pub(crate) const MOST_POSES: usize = 6;
+
+impl Pose {
+    fn value(&self, field: &str) -> f32 {
+        self.set.iter().find(|(f, _)| *f == field).map_or_else(|| FIELDS.iter().find(|(f, _)| *f == field).map_or(0.0, |f| f.1), |(_, v)| *v)
+    }
+}
+
+/// The move as a pack has it: from standing, through each pose, back to standing.
+pub(crate) fn move_text(name: &str, poses: &[u8], speed: usize) -> Option<String> {
+    if poses.is_empty() {
+        return None;
+    }
+    let step = SPEEDS[speed.min(SPEEDS.len() - 1)].1;
+    let n = poses.len();
+    let at = |i: usize| i as f32 * step;
+    let stand = &POSES[0];
+    let all: Vec<&Pose> = std::iter::once(stand).chain(poses.iter().map(|p| &POSES[(*p as usize).min(POSES.len() - 1)])).chain(std::iter::once(stand)).collect();
+    let mut o = format!("[move {name}]\nsecs = {:.2}\n", at(n + 1));
+    for (field, _) in FIELDS {
+        let pts: Vec<String> = all.iter().enumerate().map(|(i, p)| format!("{:.2}:{}", at(i), p.value(field))).collect();
+        let _ = writeln!(o, "{field} = {}", pts.join(" "));
+    }
+    let eyes: Vec<String> = all.iter().enumerate().map(|(i, p)| format!("{:.2}:{}", at(i), p.eyes)).collect();
+    let _ = writeln!(o, "eyes = {}\n", eyes.join(" "));
+    Some(o)
+}
+
+/// The poses and speed a kept move was made of, read back from the move itself.
+pub(crate) fn poses_of(m: &pack::Move) -> Option<(Vec<u8>, usize)> {
+    let keys = m.points("arm1")?;
+    if keys.len() < 3 {
+        return None;
+    }
+    let step = keys[1].0;
+    let speed = (0..SPEEDS.len()).min_by(|a, b| (SPEEDS[*a].1 - step).abs().total_cmp(&(SPEEDS[*b].1 - step).abs()))?;
+    let eyes = m.eye_points();
+    let mut poses = Vec::new();
+    // each point between the first and the last is one pose: the one it matches best
+    for i in 1..keys.len() - 1 {
+        let here = |f: &str| m.points(f).and_then(|p| p.get(i)).map(|q| q.1);
+        let eye = eyes.get(i).map(|e| format!("{:?}", e.1).to_lowercase());
+        let far = |p: &Pose| {
+            let miss = if eye.as_deref() == Some(p.eyes) { 0.0 } else { 1.0 };
+            FIELDS.iter().map(|(f, rest)| here(f).map_or(0.0, |v| ((v - p.value(f)) / (1.0 + rest.abs())).powi(2))).sum::<f32>() + miss
+        };
+        let best = (0..POSES.len()).min_by(|a, b| far(&POSES[*a]).total_cmp(&far(&POSES[*b])))?;
+        poses.push(best as u8);
+        if poses.len() == MOST_POSES {
+            break;
+        }
+    }
+    Some((poses, speed))
 }
 
 /// The letter whose colour is closest.
@@ -93,6 +192,8 @@ impl Draft {
             tricks: [act("hop"), act("spin"), act("wave")],
             voice: 1,
             likes: 0,
+            poses: Vec::new(),
+            speed: 1,
         };
         // something to start from: a round head with a face, and a body
         for (y, row) in [".....KKKKKK.....", "...KKOOOOOOKK...", "..KOOOOOOOOOOK..", ".KOOOOOOOOOOOOK.", ".KOOOOOOOOOOOOK.", ".KOOEEOOOOEEOOK.", ".KOOEEOOOOEEOOK.", ".KOZOOOKKOOOZOK.", "..KOOOOOOOOOOK..", "...KKKKKKKKKK..."].iter().enumerate() {
@@ -136,6 +237,8 @@ impl Draft {
             *t = ACTS.iter().position(|a| a.1 == *c).unwrap_or(*t);
         }
         let likes = LIKES.iter().position(|(_, l)| l.iter().filter(|f| food_named(f).is_some_and(|f| p.foods.contains(&f))).count() >= 2).unwrap_or(0);
+        // a move it was given in the maker
+        let (poses, speed) = p.tricks.iter().find_map(|c| if let Clip::Own(n) = c { poses_of(pack::own(*n)) } else { None }).unwrap_or((Vec::new(), 1));
         Some(Draft {
             id: String::new(),
             name: p.name.to_string(),
@@ -152,6 +255,8 @@ impl Draft {
             tricks,
             voice: VOICES.iter().position(|v| v.2 == p.voice).unwrap_or(1),
             likes,
+            poses,
+            speed,
         })
     }
 
@@ -233,8 +338,19 @@ impl Draft {
                 tricks.push(ACTS[t].0);
             }
         }
+        // its own move goes first in the file, and among its tricks
+        let own = self.move_name();
+        if let Some(m) = move_text(&own, &self.poses, self.speed) {
+            o.insert_str(0, &m);
+            tricks.push(&own);
+        }
         let _ = writeln!(o, "glow = {}\ngift = {}\nmouth = 0 {eyes}\nvoice = {}\nfoods = {}\ntricks = {}\n", ch(self.glow), GIFTS[self.gift].1, VOICES[self.voice].1, LIKES[self.likes].1.join(" "), tricks.join(" "));
         o
+    }
+
+    /// The name of its own move in a pack.
+    fn move_name(&self) -> String {
+        format!("move-{}", if self.id.is_empty() { "draft" } else { &self.id })
     }
 
     /// Look at it as a pet, for as long as `f` takes.
@@ -386,6 +502,7 @@ struct Desk {
     all: Vec<Draft>,
     back: Vec<Draft>, // to undo
     on_body: bool,
+    moving: bool, // the MOVE tab: poses instead of drawing
     mirror: bool,
     tool: Tool,
     colour: u8,
@@ -400,7 +517,7 @@ struct Desk {
 
 impl Desk {
     fn new(all: Vec<Draft>) -> Desk {
-        Desk { d: Draft::new(), all, back: Vec::new(), on_body: false, mirror: true, tool: Tool::Pen, colour: b'K', painting: None, from: usize::MAX, mine: usize::MAX, clip: 0, t: 0.0, note: "DRAW, NAME IT, AND KEEP IT.".into(), good: true }
+        Desk { d: Draft::new(), all, back: Vec::new(), on_body: false, moving: false, mirror: true, tool: Tool::Pen, colour: b'K', painting: None, from: usize::MAX, mine: usize::MAX, clip: 0, t: 0.0, note: "DRAW, NAME IT, AND KEEP IT.".into(), good: true }
     }
 
     fn grid(&mut self) -> &mut Grid {
@@ -452,6 +569,7 @@ const RX: i32 = 322; // the right half
 const HEAD_TAB: i32 = 1;
 const BODY_TAB: i32 = 2;
 const MIRROR: i32 = 3;
+const MOVE_TAB: i32 = 4;
 const PEN: i32 = 10;
 const FILL: i32 = 11;
 const RUB: i32 = 12;
@@ -468,6 +586,11 @@ const NEW: i32 = 74;
 const DELETE: i32 = 75;
 const KEEP: i32 = 76;
 const PREVIEW: i32 = 77;
+const SPEED: i32 = 78;
+const MOVE_CLEAR: i32 = 79;
+const EXPORT: i32 = 80;
+const POSE_B: i32 = 300; // a pose to add
+const SLOT: i32 = 400; // a pose in the move
 const SWATCH: i32 = 200;
 const CELLS: i32 = 1000;
 
@@ -500,6 +623,10 @@ fn button_rect(b: i32) -> RECT {
     match b {
         HEAD_TAB => rc(kk(CX), kk(38), kk(64), kk(22)),
         BODY_TAB => rc(kk(CX + 70), kk(38), kk(64), kk(22)),
+        MOVE_TAB => rc(kk(CX + 140), kk(38), kk(54), kk(22)),
+        SPEED => rc(kk(CX), kk(CY + 13 * CELL + 8), kk(150), kk(24)),
+        MOVE_CLEAR => rc(kk(CX + 156), kk(CY + 13 * CELL + 8), kk(70), kk(24)),
+        EXPORT => rc(kk(W - 86), kk(336), kk(72), kk(22)),
         MIRROR => rc(kk(CX + 198), kk(38), kk(90), kk(22)),
         PEN..=CLEAR => rc(kk(CX + (b - PEN) * 48), kk(CY + 13 * CELL + 8), kk(46), kk(24)),
         FROM_L => rc(kk(RX + 108), kk(362), kk(24), kk(22)),
@@ -514,7 +641,27 @@ fn button_rect(b: i32) -> RECT {
     }
 }
 
-const BUTTONS: [i32; 17] = [HEAD_TAB, BODY_TAB, MIRROR, PEN, FILL, RUB, UNDO, OUTLINE, CLEAR, FROM_L, FROM_R, MINE_L, MINE_R, NEW, DELETE, KEEP, PREVIEW];
+const BUTTONS: [i32; 21] = [HEAD_TAB, BODY_TAB, MOVE_TAB, MIRROR, PEN, FILL, RUB, UNDO, OUTLINE, CLEAR, SPEED, MOVE_CLEAR, FROM_L, FROM_R, MINE_L, MINE_R, NEW, DELETE, KEEP, EXPORT, PREVIEW];
+
+/// Is this button there on the tab that is open?
+fn shown(b: i32, moving: bool) -> bool {
+    match b {
+        MIRROR | PEN..=CLEAR => !moving,
+        SPEED | MOVE_CLEAR => moving,
+        _ => true,
+    }
+}
+
+/// The pose buttons on the MOVE tab: four a row.
+fn pose_rect(i: usize) -> RECT {
+    let (c, r) = ((i % 4) as i32, (i / 4) as i32);
+    rc(kk(CX + c * 73), kk(CY + 24 + r * 30), kk(67), kk(24))
+}
+
+/// The poses of the move, in a row.
+fn slot_rect(i: usize) -> RECT {
+    rc(kk(CX + i as i32 * 48), kk(CY + 178), kk(44), kk(28))
+}
 
 fn swatch_rect(i: usize) -> RECT {
     rc(kk(CX + (i % COLS) as i32 * 17), kk(CY + 13 * CELL + 42 + (i / COLS) as i32 * 17), kk(16), kk(16))
@@ -525,12 +672,20 @@ fn corner((w, h): (usize, usize)) -> (i32, i32) {
     (CX + (HEAD.0 - w) as i32 * CELL / 2, CY + (HEAD.1 - h) as i32 * CELL / 2)
 }
 
-fn hit(x: i32, y: i32, size: (usize, usize)) -> i32 {
+fn hit(x: i32, y: i32, size: (usize, usize), moving: bool) -> i32 {
     if contains(&close_rect(W), x, y) {
         return CLOSE;
     }
-    if let Some(b) = BUTTONS.into_iter().find(|b| contains(&button_rect(*b), x, y)) {
+    if let Some(b) = BUTTONS.into_iter().find(|b| shown(*b, moving) && contains(&button_rect(*b), x, y)) {
         return b;
+    }
+    if moving {
+        if let Some(i) = (0..POSES.len()).find(|i| contains(&pose_rect(*i), x, y)) {
+            return POSE_B + i as i32;
+        }
+        if let Some(i) = (0..MOST_POSES).find(|i| contains(&slot_rect(*i), x, y)) {
+            return SLOT + i as i32;
+        }
     }
     for i in 0..LINES.len() as i32 {
         if let Some(n) = spots(i).iter().find(|n| contains(&spot_rect(i, **n), x, y)) {
@@ -539,6 +694,9 @@ fn hit(x: i32, y: i32, size: (usize, usize)) -> i32 {
         if contains(&line_rect(i), x, y) {
             return ROWS + i;
         }
+    }
+    if moving {
+        return -1; // no drawing, no paints
     }
     if let Some(i) = (0..PALETTE.len()).find(|i| contains(&swatch_rect(*i), x, y)) {
         return SWATCH + i as i32;
@@ -648,6 +806,7 @@ unsafe fn press(h: i32, right: bool) {
             return;
         }
         NEW => return open_draft(Draft::new()),
+        EXPORT => return export(),
         KEEP => {
             let name = get_text(hw(&EDIT)).trim().to_string();
             let kept = {
@@ -714,8 +873,44 @@ unsafe fn press(h: i32, right: bool) {
     let mut k = DESK.lock().unwrap();
     let Some(k) = k.as_mut() else { return };
     match h {
-        HEAD_TAB => k.on_body = false,
-        BODY_TAB => k.on_body = true,
+        HEAD_TAB | BODY_TAB => {
+            k.on_body = h == BODY_TAB;
+            k.moving = false;
+        }
+        MOVE_TAB => {
+            k.moving = true;
+            if !k.d.poses.is_empty() {
+                (k.clip, k.t) = (5, 0.0);
+            }
+            (k.note, k.good) = ("CLICK POSES TO MAKE ITS OWN MOVE. KEEP ADDS IT TO ITS TRICKS.".into(), true);
+        }
+        SPEED => {
+            k.remember();
+            turn(&mut k.d.speed, SPEEDS.len());
+            (k.clip, k.t) = (5, 0.0);
+        }
+        MOVE_CLEAR => {
+            k.remember();
+            k.d.poses.clear();
+            k.clip = 0;
+        }
+        POSE_B..=399 => {
+            if k.d.poses.len() >= MOST_POSES {
+                (k.note, k.good) = ("SIX POSES AT MOST. CLICK ONE IN THE ROW TO TAKE IT OUT.".into(), false);
+            } else {
+                k.remember();
+                k.d.poses.push((h - POSE_B) as u8);
+                (k.clip, k.t) = (5, 0.0);
+            }
+        }
+        SLOT..=499 => {
+            let i = (h - SLOT) as usize;
+            if i < k.d.poses.len() {
+                k.remember();
+                k.d.poses.remove(i);
+                (k.clip, k.t) = (if k.d.poses.is_empty() { 0 } else { 5 }, 0.0);
+            }
+        }
         MIRROR => k.mirror = !k.mirror,
         PEN => k.tool = Tool::Pen,
         FILL => k.tool = Tool::Fill,
@@ -730,7 +925,7 @@ unsafe fn press(h: i32, right: bool) {
             *k.grid() = blank(k.size());
         }
         PREVIEW => {
-            k.clip = (k.clip + 1) % 5;
+            k.clip = (k.clip + 1) % if k.d.poses.is_empty() { 5 } else { 6 };
             k.t = 0.0;
         }
         SWATCH..=299 => {
@@ -782,6 +977,78 @@ unsafe fn press(h: i32, right: bool) {
     }
 }
 
+/// The character on its own, as a pack to give away: (file name, what is in it). Its pack has an id
+/// of its own, so whoever imports it keeps their own characters too.
+pub(crate) fn export_text(d: &Draft) -> Result<(String, String), &'static str> {
+    if let Some(m) = d.missing() {
+        return Err(m);
+    }
+    let mut d = d.clone();
+    if d.id.is_empty() {
+        d.id = id_for(&d.name, &[]);
+    }
+    let pack_id: String = format!("made-{}", d.id).chars().take(24).collect();
+    let name = d.name.trim().to_string();
+    let text = format!("petpack 1\nid = {pack_id}\nname = {name}\nabout = Made in the Pixel Pet character maker.\n\n") + &d.text("MADE");
+    let file: String = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+    Ok((format!("{}.petpack", file.trim()), text))
+}
+
+/// Save the character that is being made as a pack in Downloads, and show it there.
+unsafe fn export() {
+    let name = get_text(hw(&EDIT)).trim().to_string();
+    let made = {
+        let mut k = DESK.lock().unwrap();
+        let Some(k) = k.as_mut() else { return };
+        k.d.name = name;
+        export_text(&k.d)
+    };
+    let said = match made {
+        Err(e) => Err(e.to_string()),
+        Ok((file, text)) => {
+            let dir = crate::downloads::folder().unwrap_or_else(std::env::temp_dir);
+            // never over another file
+            let mut path = dir.join(&file);
+            let mut n = 2;
+            while path.exists() {
+                path = dir.join(format!("{} ({n}).petpack", file.trim_end_matches(".petpack")));
+                n += 1;
+            }
+            match std::fs::write(&path, text) {
+                Err(e) => Err(format!("COULD NOT SAVE IT: {e}")),
+                Ok(()) => {
+                    show_file(&path);
+                    Ok(format!("SAVED AS {} IN {}.", path.file_name().map_or(String::new(), |f| f.to_string_lossy().to_uppercase()), dir.file_name().map_or("YOUR FOLDER".into(), |f| f.to_string_lossy().to_uppercase())))
+                }
+            }
+        }
+    };
+    if let Some(k) = DESK.lock().unwrap().as_mut() {
+        (k.note, k.good) = match said {
+            Ok(t) => (t, true),
+            Err(t) => (t.to_uppercase(), false),
+        };
+    }
+}
+
+/// Show a file in its folder.
+fn show_file(path: &std::path::Path) {
+    if std::env::var_os("PIXEL_PET_TEST").is_some() {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if let Some(windows) = std::env::var_os("SystemRoot") {
+            let _ = std::process::Command::new(std::path::Path::new(&windows).join("explorer.exe")).raw_arg(format!("/select,\"{}\"", path.display())).spawn();
+        }
+    }
+    #[cfg(not(windows))]
+    if let Some(dir) = path.parent() {
+        let _ = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(dir).spawn();
+    }
+}
+
 /// Wear what has just been made. Done by a message, as the desk is locked while it is asked for.
 unsafe fn drop_lock_and_wear(pet: Option<usize>) {
     if let Some(i) = pet {
@@ -799,13 +1066,25 @@ unsafe fn preview(dc: HDC, k: &Desk, r: &RECT) {
     let swap = |c: u32| (c & 0xff) << 16 | (c & 0xff00) | (c >> 16 & 0xff);
     let mut px = vec![swap(back); (w * h) as usize];
     k.d.as_pet(|pet| {
-        let clip = match k.clip {
-            0 => Clip::Stand,
-            1 => Clip::Walk,
-            n => ACTS[k.d.tricks[n - 2]].1,
+        let own = (k.clip == 5).then(|| move_text("draft", &k.d.poses, k.d.speed)).flatten().and_then(|t| pack::move_of_text(&t).ok());
+        let rig = match own {
+            Some(m) => {
+                // standing, put into the poses of its own move
+                let t = k.t % (m.secs + 0.6);
+                let mut r = sample(pet, Clip::Stand, t, &Push::NONE);
+                m.pose(&mut r, t);
+                r
+            }
+            None => {
+                let clip = match k.clip {
+                    0 => Clip::Stand,
+                    1 => Clip::Walk,
+                    n => ACTS[k.d.tricks[(n - 2).min(2)]].1,
+                };
+                let len = clip.secs().unwrap_or(100.0);
+                sample(pet, clip, k.t % (len + 0.6).max(0.1), &Push::NONE)
+            }
         };
-        let len = clip.secs().unwrap_or(100.0);
-        let rig = sample(pet, clip, k.t % (len + 0.6).max(0.1), &Push::NONE);
         let scale = h as f32 / 25.0;
         blit(&mut Surface { px: &mut px, w, h }, &compose(pet, &rig), pet, &rig, (w as f32 / 2.0, h as f32 * 0.93), scale, 1);
     });
@@ -841,10 +1120,15 @@ unsafe fn draw(hwnd: HWND) {
     painted(hwnd, W, H, "CHARACTER MAKER", hover, |dc, big, small| {
         SelectObject(dc, small);
         let on = |b: bool| if b { BTN_GREEN } else { theme().panel_light };
+        let speed = format!("SPEED: {}", SPEEDS[k.d.speed.min(SPEEDS.len() - 1)].0);
         for (b, label, bg) in [
-            (HEAD_TAB, "HEAD", on(!k.on_body)),
-            (BODY_TAB, "BODY", on(k.on_body)),
+            (HEAD_TAB, "HEAD", on(!k.on_body && !k.moving)),
+            (BODY_TAB, "BODY", on(k.on_body && !k.moving)),
+            (MOVE_TAB, "MOVE", on(k.moving)),
             (MIRROR, "MIRROR", on(k.mirror)),
+            (SPEED, speed.as_str(), theme().panel_light),
+            (MOVE_CLEAR, "CLEAR", BTN_RED),
+            (EXPORT, "EXPORT", UP_BLUE),
             (PEN, "PEN", on(k.tool == Tool::Pen)),
             (FILL, "FILL", on(k.tool == Tool::Fill)),
             (RUB, "RUB", on(k.tool == Tool::Rub)),
@@ -859,51 +1143,83 @@ unsafe fn draw(hwnd: HWND) {
             (DELETE, "DEL", BTN_RED),
             (KEEP, "KEEP", BTN_GREEN),
         ] {
-            pixel_button(dc, &button_rect(b), label, bg, hover == b);
+            if shown(b, k.moving) {
+                pixel_button(dc, &button_rect(b), label, bg, hover == b);
+            }
+        }
+        if k.moving {
+            // its own move: poses to choose from, and the ones chosen, in order
+            SetTextColor(dc, theme().hint);
+            let mut r = rc(kk(CX), kk(CY), kk(16 * CELL), kk(20));
+            text_at(dc, "CLICK POSES TO ADD THEM, UP TO SIX:", &mut r, DT_SINGLELINE | DT_VCENTER);
+            for (i, p) in POSES.iter().enumerate() {
+                let b = POSE_B + i as i32;
+                pixel_button(dc, &pose_rect(i), p.name, theme().panel_light, hover == b);
+            }
+            let mut r = rc(kk(CX), kk(CY + 152), kk(16 * CELL), kk(20));
+            text_at(dc, "ITS MOVE (CLICK ONE TO TAKE IT OUT):", &mut r, DT_SINGLELINE | DT_VCENTER);
+            for i in 0..MOST_POSES {
+                let r = slot_rect(i);
+                match k.d.poses.get(i) {
+                    Some(p) => pixel_button(dc, &r, POSES[(*p as usize).min(POSES.len() - 1)].short, BTN_GREEN, hover == SLOT + i as i32),
+                    None => {
+                        fill(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, theme().panel_edge);
+                        fill(dc, r.left + 1, r.top + 1, r.right - r.left - 2, r.bottom - r.top - 2, theme().panel);
+                    }
+                }
+            }
+            let mut r = rc(kk(CX), kk(CY + 214), kk(16 * CELL), kk(18));
+            let about = if k.d.poses.is_empty() { "It starts and ends standing, and goes smoothly between.".to_string() } else { format!("{} POSES. KEEP SAVES IT AS A TRICK.", k.d.poses.len()) };
+            text_at(dc, &about, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            let mut r = rc(kk(CX), kk(CY + 13 * CELL + 42), kk(16 * CELL), kk(60));
+            text_at(dc, "The preview on the right plays it.\nEXPORT saves this character as a file\nyou can give to a friend.", &mut r, DT_WORDBREAK);
         }
         // the drawing
         let size = k.size();
         let (cx, cy) = corner(size);
         let grid = if k.on_body { &k.d.body } else { &k.d.head };
         let c = kk(CELL);
-        fill(dc, kk(CX) - kk(2), kk(CY) - kk(2), kk(16 * CELL) + kk(4), kk(13 * CELL) + kk(4), theme().panel_edge);
-        fill(dc, kk(CX), kk(CY), kk(16 * CELL), kk(13 * CELL), theme().panel);
-        for (y, row) in grid.iter().enumerate() {
-            for (x, v) in row.iter().enumerate() {
-                let (px, py) = (kk(cx) + x as i32 * c, kk(cy) + y as i32 * c);
-                let shade = if (x + y) % 2 == 0 { rgb(0x8a, 0x8c, 0x9c) } else { rgb(0x9b, 0x9d, 0xad) };
-                match *v {
-                    b'.' => fill(dc, px, py, c, c, shade),
-                    b'E' => {
-                        fill(dc, px, py, c, c, PET_INK);
-                        // one shine for the whole eye
-                        let first = (x == 0 || grid[y][x - 1] != b'E') && (y == 0 || grid[y - 1][x] != b'E');
-                        if first {
-                            fill(dc, px + c / 4, py + c / 4, c / 2, c / 2, CREAM);
+        let drawing = !k.moving;
+        if drawing {
+            fill(dc, kk(CX) - kk(2), kk(CY) - kk(2), kk(16 * CELL) + kk(4), kk(13 * CELL) + kk(4), theme().panel_edge);
+            fill(dc, kk(CX), kk(CY), kk(16 * CELL), kk(13 * CELL), theme().panel);
+            for (y, row) in grid.iter().enumerate() {
+                for (x, v) in row.iter().enumerate() {
+                    let (px, py) = (kk(cx) + x as i32 * c, kk(cy) + y as i32 * c);
+                    let shade = if (x + y) % 2 == 0 { rgb(0x8a, 0x8c, 0x9c) } else { rgb(0x9b, 0x9d, 0xad) };
+                    match *v {
+                        b'.' => fill(dc, px, py, c, c, shade),
+                        b'E' => {
+                            fill(dc, px, py, c, c, PET_INK);
+                            // one shine for the whole eye
+                            let first = (x == 0 || grid[y][x - 1] != b'E') && (y == 0 || grid[y - 1][x] != b'E');
+                            if first {
+                                fill(dc, px + c / 4, py + c / 4, c / 2, c / 2, CREAM);
+                            }
                         }
+                        v => fill(dc, px, py, c, c, pet_color(v).unwrap_or(CREAM)),
                     }
-                    v => fill(dc, px, py, c, c, pet_color(v).unwrap_or(CREAM)),
                 }
             }
-        }
-        // where the middle is
-        fill(dc, kk(cx) + size.0 as i32 * c / 2, kk(cy), 1, size.1 as i32 * c, theme().accent);
-        if hover >= CELLS {
-            let (x, y) = ((hover - CELLS) % 100, (hover - CELLS) / 100);
-            let (px, py) = (kk(cx) + x * c, kk(cy) + y * c);
-            for (x, y, w, h) in [(px, py, c, 1), (px, py + c - 1, c, 1), (px, py, 1, c), (px + c - 1, py, 1, c)] {
-                fill(dc, x, y, w, h, CREAM);
+            // where the middle is
+            fill(dc, kk(cx) + size.0 as i32 * c / 2, kk(cy), 1, size.1 as i32 * c, theme().accent);
+            if hover >= CELLS {
+                let (x, y) = ((hover - CELLS) % 100, (hover - CELLS) / 100);
+                let (px, py) = (kk(cx) + x * c, kk(cy) + y * c);
+                for (x, y, w, h) in [(px, py, c, 1), (px, py + c - 1, c, 1), (px, py, 1, c), (px + c - 1, py, 1, c)] {
+                    fill(dc, x, y, w, h, CREAM);
+                }
             }
-        }
-        for (i, v) in PALETTE.iter().enumerate() {
-            let r = swatch_rect(i);
-            let (w, h) = (r.right - r.left, r.bottom - r.top);
-            if *v == k.colour {
-                fill(dc, r.left - 1, r.top - 1, w + 2, h + 2, CREAM);
-            }
-            fill(dc, r.left, r.top, w, h, pet_color(*v).unwrap_or(CREAM));
-            if *v == b'E' {
-                fill(dc, r.left + w / 5, r.top + h / 5, w / 3, h / 3, CREAM);
+            for (i, v) in PALETTE.iter().enumerate() {
+                let r = swatch_rect(i);
+                let (w, h) = (r.right - r.left, r.bottom - r.top);
+                if *v == k.colour {
+                    fill(dc, r.left - 1, r.top - 1, w + 2, h + 2, CREAM);
+                }
+                fill(dc, r.left, r.top, w, h, pet_color(*v).unwrap_or(CREAM));
+                if *v == b'E' {
+                    fill(dc, r.left + w / 5, r.top + h / 5, w / 3, h / 3, CREAM);
+                }
             }
         }
         // the lines on the right
@@ -956,8 +1272,8 @@ unsafe fn draw(hwnd: HWND) {
         text_at(dc, "START FROM", &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         let mut r = rc(kk(RX + 134), kk(390), kk(W - RX - 174), kk(22));
         text_at(dc, &format!("MY {mine}"), &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-        let mut r = rc(kk(RX + 108), kk(340), kk(W - RX - 122), kk(20));
-        text_at(dc, ["STANDING", "WALKING", "TRICK 1", "TRICK 2", "TRICK 3"][k.clip], &mut r, DT_SINGLELINE | DT_VCENTER);
+        let mut r = rc(kk(RX + 108), kk(338), kk(W - RX - 200), kk(20));
+        text_at(dc, ["STANDING", "WALKING", "TRICK 1", "TRICK 2", "TRICK 3", "ITS MOVE"][k.clip.min(5)], &mut r, DT_SINGLELINE | DT_VCENTER);
         SetTextColor(dc, if k.good { theme().hint } else { TOMATO });
         let mut r = rc(kk(CX), kk(H - 26), kk(W - 28), kk(20));
         text_at(dc, &k.note, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
@@ -968,6 +1284,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     work_on(hwnd);
     let (mx, my) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
     let size = || DESK.lock().unwrap().as_ref().map_or(HEAD, |k| k.size());
+    let moving = || DESK.lock().unwrap().as_ref().is_some_and(|k| k.moving);
     match msg {
         WM_PAINT => draw(hwnd),
         WM_DPICHANGED => {
@@ -983,7 +1300,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
         }
         WM_MOUSEMOVE => {
-            let h = hit(mx, my, size());
+            let h = hit(mx, my, size(), moving());
             {
                 let mut k = DESK.lock().unwrap();
                 if let Some((k, c)) = k.as_mut().and_then(|k| k.painting.map(|c| (k, c))) {
@@ -997,7 +1314,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
         }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
-            let h = hit(mx, my, size());
+            let h = hit(mx, my, size(), moving());
             if h == CLOSE {
                 ShowWindow(hwnd, SW_HIDE);
                 return 0;
@@ -1032,6 +1349,56 @@ mod tests {
 
     fn named(n: &str) -> Draft {
         Draft { name: n.into(), ..Draft::new() }
+    }
+
+    #[test]
+    fn its_own_move_is_written_and_read_back_as_the_same_poses() {
+        let poses = vec![4u8, 2, 10, 15, 7, 1];
+        for speed in 0..SPEEDS.len() {
+            let text = move_text("move-x", &poses, speed).unwrap();
+            let m = pack::move_of_text(&text).expect("the pack reader takes it");
+            assert_eq!(poses_of(&m), Some((poses.clone(), speed)));
+            // it starts and ends standing, so the pet does not jump
+            let arm = m.points("arm1").unwrap();
+            assert_eq!((arm[0].1, arm[arm.len() - 1].1), (10.0, 10.0));
+            assert!(m.secs <= 8.0);
+        }
+        assert_eq!(move_text("x", &[], 1), None);
+    }
+
+    #[test]
+    fn every_pose_can_be_played_fits_its_button_and_differs_from_the_others() {
+        for (i, p) in POSES.iter().enumerate() {
+            assert!(pack::move_of_text(&move_text("m", &[i as u8], 1).unwrap()).is_ok(), "{}", p.name);
+            assert!(p.name.len() <= 9 && p.short.len() <= 5, "{} / {} is too long", p.name, p.short);
+            for q in &POSES[..i] {
+                let same = FIELDS.iter().all(|(f, _)| p.value(f) == q.value(f)) && p.eyes == q.eyes;
+                assert!(!same, "{} and {} look the same", p.name, q.name);
+            }
+        }
+    }
+
+    #[test]
+    fn a_character_with_a_move_has_it_among_its_tricks() {
+        let mut d = named("Zippy");
+        d.id = "zippy".into();
+        d.poses = vec![4, 13];
+        let text = pack_text(&[d]);
+        assert!(text.contains("[move move-zippy]"), "{text}");
+        assert!(text.contains("tricks = hop spin wave move-zippy"), "{text}");
+        assert_eq!(pack::parse(&text).expect("a pack that can be read").len(), 1);
+    }
+
+    #[test]
+    fn an_exported_character_is_a_pack_of_its_own() {
+        let mut d = named("Zip Zap");
+        d.poses = vec![1, 2];
+        let (file, text) = export_text(&d).unwrap();
+        assert_eq!(file, "Zip Zap.petpack");
+        let p = pack::parse(&text).expect("a pack that can be read");
+        assert_eq!((p.id.as_str(), p.name.as_str(), p.len()), ("made-zip-zap", "Zip Zap", 1));
+        assert_ne!(p.id, ID, "it must not replace the importer's own characters");
+        assert!(export_text(&Draft::new()).is_err(), "a character without a name cannot go");
     }
 
     #[test]
@@ -1182,14 +1549,23 @@ mod tests {
 
     #[test]
     fn nothing_in_the_window_overlaps() {
-        let mut all: Vec<RECT> = BUTTONS.iter().map(|b| button_rect(*b)).collect();
-        all.extend((0..LINES.len() as i32).map(line_rect));
-        all.extend((0..PALETTE.len()).map(swatch_rect));
-        all.extend([close_rect(W), name_rect(), rc(kk(CX), kk(CY), kk(16 * CELL), kk(13 * CELL))]);
-        for (i, a) in all.iter().enumerate() {
-            assert!(a.left >= 0 && a.top >= 0 && a.right <= kk(W) && a.bottom <= kk(H - 26), "{i}: {} {} {} {}", a.left, a.top, a.right, a.bottom);
-            for (j, b) in all[..i].iter().enumerate() {
-                assert!(a.left >= b.right || b.left >= a.right || a.top >= b.bottom || b.top >= a.bottom, "{i} overlaps {j}");
+        // the drawing tabs and the MOVE tab share the left half: each is checked on its own
+        for moving in [false, true] {
+            let mut all: Vec<RECT> = BUTTONS.iter().filter(|b| shown(**b, moving)).map(|b| button_rect(*b)).collect();
+            all.extend((0..LINES.len() as i32).map(line_rect));
+            all.extend([close_rect(W), name_rect()]);
+            if moving {
+                all.extend((0..POSES.len()).map(pose_rect));
+                all.extend((0..MOST_POSES).map(slot_rect));
+            } else {
+                all.extend((0..PALETTE.len()).map(swatch_rect));
+                all.push(rc(kk(CX), kk(CY), kk(16 * CELL), kk(13 * CELL)));
+            }
+            for (i, a) in all.iter().enumerate() {
+                assert!(a.left >= 0 && a.top >= 0 && a.right <= kk(W) && a.bottom <= kk(H - 26), "{moving} {i}: {} {} {} {}", a.left, a.top, a.right, a.bottom);
+                for (j, b) in all[..i].iter().enumerate() {
+                    assert!(a.left >= b.right || b.left >= a.right || a.top >= b.bottom || b.top >= a.bottom, "{moving}: {i} overlaps {j}");
+                }
             }
         }
         // every cell of both drawings can be hit, and nothing else answers for it
@@ -1197,9 +1573,20 @@ mod tests {
             let (cx, cy) = corner(size);
             for y in 0..size.1 as i32 {
                 for x in 0..size.0 as i32 {
-                    assert_eq!(hit(kk(cx) + x * kk(CELL) + 1, kk(cy) + y * kk(CELL) + 1, size), CELLS + y * 100 + x);
+                    assert_eq!(hit(kk(cx) + x * kk(CELL) + 1, kk(cy) + y * kk(CELL) + 1, size, false), CELLS + y * 100 + x);
                 }
             }
         }
+        // on the MOVE tab the poses and the row answer, and the drawing cannot be painted
+        for i in 0..POSES.len() {
+            let r = pose_rect(i);
+            assert_eq!(hit(r.left + 2, r.top + 2, HEAD, true), POSE_B + i as i32);
+        }
+        for i in 0..MOST_POSES {
+            let r = slot_rect(i);
+            assert_eq!(hit(r.left + 2, r.top + 2, HEAD, true), SLOT + i as i32);
+        }
+        let (cx, cy) = corner(HEAD);
+        assert!(hit(kk(cx) + 1, kk(cy) + kk(CELL) * 12 + 1, HEAD, true) < CELLS);
     }
 }

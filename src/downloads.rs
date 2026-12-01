@@ -123,7 +123,7 @@ fn short(name: &str) -> String {
 }
 
 /// Where downloads go.
-fn folder() -> Option<std::path::PathBuf> {
+pub(crate) fn folder() -> Option<std::path::PathBuf> {
     if let Some(d) = std::env::var_os("PIXEL_PET_DOWNLOADS").filter(|_| std::env::var_os("PIXEL_PET_TEST").is_some()) {
         return Some(d.into()); // a test must not depend on what is in the real folder
     }
