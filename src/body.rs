@@ -75,6 +75,7 @@ pub(crate) struct Meal {
     pub vy: f32,
     pub age: f32,
     pub landed: bool,
+    pub out: bool, // let go at the mouse pointer: it has a window of its own (treat.rs), wherever it is
 }
 
 pub(crate) struct Body {
@@ -589,16 +590,45 @@ pub(crate) fn hit(s: &mut State, from: f32, at: (f32, f32)) {
     }
 }
 
-/// Offer it food. It drops in beside the pet, which walks over and eats it.
-pub(crate) fn feed(s: &mut State, food: usize, at_feet: (f32, f32), floor: f32) {
+/// Offer it food. Let go at the mouse pointer (`pointer`), it falls from there to the floor the pet
+/// is on and the pet runs over; otherwise, or if the pet could not get there, it drops in beside
+/// the pet. Either way the pet walks over and eats it.
+pub(crate) fn feed(s: &mut State, food: usize, at_feet: (f32, f32), floor: f32, pointer: Option<(f32, f32)>) {
     touched(s);
+    let food = food.min(FOODS.len() - 1);
+    if let Some((p, floor)) = pointer.and_then(|p| landing(s, p).map(|f| (p, f))) {
+        s.body.stop();
+        s.body.meal = Some(Meal { food, x: p.0, y: p.1, floor, vy: 0.0, age: 0.0, landed: false, out: true });
+        return;
+    }
     let g = geo(s);
     let scale = pet_scale(s);
     // on the open side of the window, unless the pet has to stay where it is
     let grounded = (at_feet.1 - floor).abs() < 3.0;
     let away = if s.focus || !grounded { 0.0 } else if g.flip.0 { 105.0 } else { -105.0 };
     s.body.stop();
-    s.body.meal = Some(Meal { food: food.min(FOODS.len() - 1), x: at_feet.0 + away * scale, y: at_feet.1 - g.ch as f32 - 30.0 * scale, floor: at_feet.1, vy: 0.0, age: 0.0, landed: false });
+    s.body.meal = Some(Meal { food, x: at_feet.0 + away * scale, y: at_feet.1 - g.ch as f32 - 30.0 * scale, floor: at_feet.1, vy: 0.0, age: 0.0, landed: false, out: false });
+}
+
+/// Where food let go at `p` comes to rest, if the pet can get to it there: on the pet's own floor
+/// (or the window it stands on) below the pointer, or, for a pet up on a window, the floor below
+/// it, which the pet jumps down to.
+pub(crate) fn landing(s: &State, p: (f32, f32)) -> Option<f32> {
+    let b = &s.body;
+    if s.focus || !s.gravity || !matches!(b.mode, Mode::Rest | Mode::Walk) {
+        return None; // it has to stay where it is, or it is busy being carried, thrown, flown...
+    }
+    if let Some((_, w)) = b.perch {
+        if (p.0 as i32) > w.left && (p.0 as i32) < w.right && p.1 < b.feet.1 {
+            return Some(b.feet.1); // onto the window it stands on
+        }
+        let floor = world::floor_below(&b.screens, p.0, p.1, None)? as f32;
+        return (floor > b.feet.1 + 60.0).then_some(floor);
+    }
+    let i = world::standing_on(&b.screens, b.feet.0, b.feet.1)?;
+    let (l, r) = world::level_span(&b.screens, i);
+    let floor = world::level_floor(&b.screens, p.0, b.feet.1)? as f32;
+    (p.0 > l as f32 + 8.0 && p.0 < r as f32 - 8.0 && p.1 < floor - 4.0).then_some(floor)
 }
 
 /// The other pet wants to play. `x` is where it stands.
@@ -1262,6 +1292,9 @@ fn key_of(r: &Rig, c: Clip, px: f32, body_w: f32, body_h: f32, hover: bool) -> u
     k
 }
 
+/// Food let go at the pointer hangs there for a blink before it drops.
+pub(crate) const HANG: f32 = 0.12;
+
 /// How long turning round takes.
 pub(crate) const TURN: f32 = 0.16;
 
@@ -1354,7 +1387,7 @@ fn busy_area(s: &State, g: &Geo, win: (i32, i32)) -> RECT {
         let (x, y) = (q.x as i32 - win.0, q.y as i32 - win.1);
         r = presence::union(r, RECT { left: x - 8 * px, top: y - 8 * px, right: x + 8 * px, bottom: y + 8 * px });
     }
-    if let Some(m) = &s.body.meal {
+    if let Some(m) = s.body.meal.filter(|m| !m.out) {
         let (x, y) = (m.x as i32 - win.0, m.y as i32 - win.1);
         r = presence::union(r, RECT { left: x - 8 * px, top: y - 14 * px, right: x + 8 * px, bottom: y + 4 * px });
     }
@@ -1501,7 +1534,7 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
             b.parts.retain(|q| q.age < q.life);
             if let Some(m) = &mut b.meal {
                 m.age += dt;
-                if !m.landed {
+                if !m.landed && !(m.out && m.age < HANG) {
                     m.vy += GRAVITY * 0.6 * scale * dt;
                     m.y += m.vy * dt;
                     if m.y >= m.floor {
@@ -1877,9 +1910,27 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
                 // fetch a meal that has landed
                 let reach = half + 2.0 * px;
                 let can_eat = !s.menu && !s.down && s.body.clip.map_or(true, |c| c != Clip::Eat && c != Clip::Flinch && c != Clip::Dizzy);
-                if let (Some(m), true) = (s.body.meal.filter(|m| m.landed), can_eat) {
+                if let (Some(m), true) = (s.body.meal.filter(|m| m.landed || m.out), can_eat) {
                     let d = m.x - s.body.feet.0;
-                    if d.abs() <= reach || s.focus || m.age > 20.0 {
+                    let down_there = m.out && s.body.perch.is_some() && m.floor > s.body.feet.1 + 60.0;
+                    // food from the pointer: off after it at once, even while it is still falling
+                    let wait = !m.landed && d.abs() <= reach;
+                    if down_there && m.landed {
+                        // it fell to the floor below the window: jump down after it
+                        let b = &mut s.body;
+                        b.perch = None;
+                        b.mode = Mode::Air;
+                        b.vel = ((m.x - b.feet.0).clamp(-420.0, 420.0), -320.0);
+                        b.spin = 0.0;
+                        b.soft = true;
+                    } else if wait || down_there {
+                        // right underneath, or not landed yet: watch it come
+                        let b = &mut s.body;
+                        b.mode = Mode::Rest;
+                        if d.abs() > 1.0 {
+                            b.facing = if d > 0.0 { 1 } else { -1 };
+                        }
+                    } else if m.landed && (d.abs() <= reach || s.focus || m.age > if m.out { 30.0 } else { 20.0 }) {
                         let f = &FOODS[m.food];
                         let ev = s.mood.on_fed(f.gain, f.joy);
                         let b = &mut s.body;

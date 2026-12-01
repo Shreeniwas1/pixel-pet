@@ -283,7 +283,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         }
         sprite(dc, food, bx + 3 * ap, by + 3 * ap, ap, &pet_color);
     }
-    if let Some(m) = meal {
+    if let Some(m) = meal.filter(|m| !m.out) {
         let food = FOODS[m.food].grid;
         let fp = (px * 2 / 3).max(2);
         let (fw, fh) = (food[0].len() as i32 * fp, food.len() as i32 * fp);

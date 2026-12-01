@@ -54,6 +54,6 @@ pub(crate) use crate::rescue::{self, Gift, Save};
 pub(crate) use crate::web::{self, Strand};
 pub(crate) use crate::json::{self, Json};
 pub(crate) use crate::{net, seasons, secret};
-pub(crate) use crate::{ball, buddy, builds, calc, calendar, clips, disks, downloads, gallery, garden, instance, keys, launch, maker, media, music, nudge, screentime, tools, update, wardrobe, world};
+pub(crate) use crate::{ball, buddy, builds, calc, calendar, clips, disks, downloads, gallery, garden, instance, keys, launch, maker, media, music, nudge, screentime, tools, treat, update, wardrobe, world};
 pub(crate) use crate::world::{Leg, Screen, Traveller, Way};
 pub(crate) use crate::tokens::{self, fmt_tokens, shown, Counts, TokenView, DAYS, SOURCES, TOK};

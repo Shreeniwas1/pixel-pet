@@ -125,16 +125,26 @@ pub(crate) unsafe fn handle_click(hwnd: HWND, x: i32, y: i32) {
     InvalidateRect(hwnd, null(), 0);
 }
 
-/// Give the pet something; `None` is its favourite.
-pub(crate) unsafe fn feed_pet(hwnd: HWND, food: Option<usize>) {
+/// Give the pet something; `None` is its favourite. `at_pointer`: let it go at the mouse pointer.
+pub(crate) unsafe fn feed_pet(hwnd: HWND, food: Option<usize>, at_pointer: bool) {
+    let mut cp: POINT = zeroed();
+    GetCursorPos(&mut cp);
+    feed_at(hwnd, food, at_pointer.then_some((cp.x, cp.y)));
+}
+
+/// Give the pet something, let go at this point of the screen (or beside it).
+unsafe fn feed_at(hwnd: HWND, food: Option<usize>, at: Option<(i32, i32)>) {
     let mut wr: RECT = zeroed();
     GetWindowRect(hwnd, &mut wr);
     let mut s = ST.lock().unwrap();
+    // the second pet's treat lands a little beside the first one's
+    let beside = if friend::is_friend() { 34.0 * pet_scale(&s) } else { 0.0 };
+    let pointer = at.map(|(x, y)| (x as f32 + beside, y as f32));
     let food = food.unwrap_or(PETS[s.pet].foods[0]);
     let (fx, fy) = geo(&s).feet();
     let feet = (wr.left + fx, wr.top + fy);
     let floor = if s.gravity { work_at(feet.0, feet.1 - 10).bottom } else { feet.1 };
-    body::feed(&mut s, food, (feet.0 as f32, feet.1 as f32), floor as f32);
+    body::feed(&mut s, food, (feet.0 as f32, feet.1 as f32), floor as f32, pointer);
 }
 
 /// The second pet has no hub of its own; it asks the first to open the page that changes it.
@@ -515,7 +525,7 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
         MAct::FeedPage => ST.lock().unwrap().page = PAGE_FEED,
         MAct::Feed(i) => {
             reanchor(hwnd, close_menu);
-            feed_pet(hwnd, Some(i));
+            feed_pet(hwnd, Some(i), false);
         }
         MAct::Ball => {
             reanchor(hwnd, close_menu);
@@ -856,6 +866,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 catch_key(hwnd);
                 let dt = body::step(hwnd);
                 ball::step(hwnd, dt);
+                treat::step(hwnd);
                 pace(hwnd, body::lively());
                 return 0;
             }
@@ -872,7 +883,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 5 => toggle_hidden(hwnd),
                 6 => toggle_hub(hwnd),
                 7 => {
-                    feed_pet(hwnd, None);
+                    feed_pet(hwnd, None, true);
                     if let Some(w) = friend::other().filter(|_| !friend::is_friend()) {
                         PostMessageW(w, WM_HOTKEY, 7, 0); // one for each
                     }
@@ -884,6 +895,10 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 10 => tools::show_notes(),
                 11 => open_code(hwnd),
                 12 => clips::show(),
+                94 if std::env::var_os("PIXEL_PET_TEST").is_some() => {
+                    // food let go at a point the test gives, so it never moves the user's mouse
+                    feed_at(hwnd, None, Some(((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32)));
+                }
                 97 if std::env::var_os("PIXEL_PET_TEST").is_some() => {
                     body::climb(&mut ST.lock().unwrap());
                 }

@@ -63,6 +63,7 @@ mod tokens;
 mod todowin;
 mod tools;
 mod tray;
+mod treat;
 mod update;
 mod wardrobe;
 mod web;
@@ -198,6 +199,7 @@ fn main() {
         RegisterClassW(&sc);
         tools::register(hinst);
         ball::register(hinst);
+        treat::register(hinst);
         web::register(hinst);
 
         let hwnd = CreateWindowExW(
