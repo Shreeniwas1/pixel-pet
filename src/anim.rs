@@ -326,6 +326,58 @@ impl Rig {
         self.sy *= sy;
         self.sx /= sy.max(0.3).sqrt();
     }
+
+    /// Part of the way from `self` to `to` (k 0..1): how one act melts into the next instead of
+    /// snapping. What cannot be in between (eyes, props, effects) is already the new act's.
+    pub fn mix(&self, to: &Rig, k: f32) -> Rig {
+        let k = k.clamp(0.0, 1.0);
+        let l = |a: f32, b: f32| a + (b - a) * k;
+        // turn the short way round: a spin that ended at 350 degrees comes back by 10, not 350
+        let turn = (to.rot - self.rot + 180.0).rem_euclid(360.0) - 180.0;
+        let foot = |a: (f32, f32), b: (f32, f32)| (l(a.0, b.0), l(a.1, b.1));
+        Rig {
+            dx: l(self.dx, to.dx),
+            dy: l(self.dy, to.dy),
+            sx: l(self.sx, to.sx),
+            sy: l(self.sy, to.sy),
+            shear: l(self.shear, to.shear),
+            rot: to.rot - turn * (1.0 - k),
+            pivot: l(self.pivot, to.pivot),
+            legs: [foot(self.legs[0], to.legs[0]), foot(self.legs[1], to.legs[1])],
+            crouch: l(self.crouch, to.crouch),
+            arms: [l(self.arms[0], to.arms[0]), l(self.arms[1], to.arms[1])],
+            head: foot(self.head, to.head),
+            look: l(self.look, to.look),
+            turn: l(self.turn, to.turn),
+            mouth: l(self.mouth, to.mouth),
+            tail: l(self.tail, to.tail),
+            alpha: l(self.alpha, to.alpha),
+            red: l(self.red, to.red),
+            aura: l(self.aura, to.aura),
+            reach: l(self.reach, to.reach),
+            wing: l(self.wing, to.wing),
+            clones: l(self.clones, to.clones),
+            ..*to
+        }
+    }
+}
+
+/// How long one act takes to melt into the next.
+pub(crate) const BLEND: f32 = 0.18;
+
+/// Smooth start and end: 0..1 to 0..1.
+pub(crate) fn smooth(k: f32) -> f32 {
+    let k = k.clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
+}
+
+/// A number from 0 to 1 that is the same for the same `n` and looks random.
+fn chance(n: f32) -> f32 {
+    let mut h = (n as i32 as u32).wrapping_mul(2654435761) ^ 0x9E37_79B9;
+    h ^= h >> 15;
+    h = h.wrapping_mul(2246822519);
+    h ^= h >> 13;
+    (h & 0xFFFF) as f32 / 65535.0
 }
 
 /// What the physics adds: how the body is being swung, stretched or spun.
@@ -402,9 +454,26 @@ pub(crate) fn read_moving(t: f32) -> bool {
     t < 0.9 || (11.9..12.4).contains(&c) || (13.7..14.2).contains(&c) || (16.9..17.7).contains(&c)
 }
 
+/// One blink somewhere in every 4.2 seconds, at a different moment each time, and now and then
+/// a quick second one: a steady rhythm is what makes a face look mechanical.
 fn blinking(t: f32) -> bool {
-    let k = t % 3.7;
-    k < 0.12 || (1.9..2.0).contains(&k)
+    const EVERY: f32 = 4.2;
+    let n = (t / EVERY).floor();
+    let at = 0.3 + chance(n) * (EVERY - 0.9);
+    let k = t - n * EVERY - at;
+    (0.0..0.12).contains(&k) || (chance(n + 977.0) > 0.7 && (0.24..0.34).contains(&k))
+}
+
+/// Standing still, the weight moves from one foot to the other now and then: (-1..1 which side,
+/// 0..1 how far). Mostly it rests in the middle.
+fn weight_shift(t: f32) -> f32 {
+    const EVERY: f32 = 6.5;
+    let n = (t / EVERY).floor();
+    let k = (t - n * EVERY) / EVERY;
+    let side = if chance(n + 31.0) > 0.5 { 1.0 } else { -1.0 };
+    // lean over in the first part, hold, come back
+    let lean = smooth(k / 0.15) - smooth((k - 0.55) / 0.15);
+    side * lean
 }
 
 /// The body of `pet` at second `t` of `clip`.
@@ -426,7 +495,17 @@ pub(crate) fn sample(pet: &Pet, clip: Clip, t: f32, p: &Push) -> Rig {
         r.sy = 1.0 + 0.01 * osc(t, 1.3); // a running engine
     }
     match clip {
-        Clip::Stand => {}
+        Clip::Stand => {
+            if pet.build != Build::Wheels {
+                // shifts its weight now and then, with the head following a little later
+                let w = weight_shift(t);
+                let late = weight_shift(t - 0.25);
+                r.dx = 0.45 * w;
+                r.rot = -1.6 * w;
+                r.head = (0.35 * late, 0.0);
+                r.tail = 0.5 * osc(t, 0.5) - 0.4 * w;
+            }
+        }
         Clip::Sleep => {
             r.eyes = Eyes::Closed;
             r.crouch = 1.0;
@@ -480,6 +559,12 @@ pub(crate) fn sample(pet: &Pet, clip: Clip, t: f32, p: &Push) -> Rig {
             let step = if run { 2.2 } else { 1.5 };
             r.legs = [(s * step, (c * 1.2).max(0.0)), (-s * step, (-c * 1.2).max(0.0))];
             r.dy = if pet.build == Build::Legs { s.abs() * if run { 1.3 } else { 0.6 } } else { r.dy };
+            if pet.build == Build::Legs {
+                // squashes as a foot comes down, stretches on the way up
+                let push = if run { 0.06 } else { 0.035 };
+                r.squash(1.0 + push * (s.abs() - 0.55));
+                r.head = (0.0, 0.3 * (1.0 - s.abs())); // the head dips a moment after each step
+            }
             r.shear = if run { 0.16 } else { 0.05 };
             r.rot = if pet.build == Build::Legs { c * if run { 3.0 } else { 2.5 } } else { 0.0 };
             let sw = if run { 60.0 } else { 32.0 };
@@ -1123,6 +1208,42 @@ mod tests {
                 assert!(turn < 8.0 || turn > 352.0, "{} {c:?} ends turned by {turn}", pet.name);
                 assert!((end.dy - stand.dy).abs() < 2.5, "{} {c:?} ends at height {}", pet.name, end.dy);
                 assert_eq!(end.alpha, 1.0, "{} {c:?} ends see-through", pet.name);
+            }
+        }
+    }
+
+    #[test]
+    fn one_act_melts_into_the_next_and_ends_exactly_on_it() {
+        let cat = &PETS[0];
+        let from = sample(cat, Clip::Run, 0.37, &Push::NONE);
+        let to = sample(cat, Clip::Stand, 0.0, &Push::NONE);
+        assert_eq!(from.mix(&to, 1.0), to);
+        let half = from.mix(&to, 0.5);
+        assert!((half.arms[1] - (from.arms[1] + to.arms[1]) / 2.0).abs() < 1e-3);
+        // a spin that ended at 350 degrees comes back the short way
+        let spun = Rig { rot: 350.0, ..Rig::REST };
+        let back = spun.mix(&Rig::REST, 0.5);
+        assert!((back.rot.rem_euclid(360.0) - 355.0).abs() < 1e-3, "{}", back.rot);
+    }
+
+    #[test]
+    fn blinks_come_at_uneven_moments_but_often_enough() {
+        let starts: Vec<f32> = (1..4000)
+            .map(|i| i as f32 * 0.01)
+            .filter(|t| blinking(*t) && !blinking(*t - 0.01))
+            .collect();
+        assert!(starts.len() >= 8, "only {} blinks in 40 s", starts.len());
+        let gaps: Vec<f32> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+        let (lo, hi) = gaps.iter().fold((f32::MAX, 0.0f32), |(a, b), g| (a.min(*g), b.max(*g)));
+        assert!(hi - lo > 1.0, "blinks are too regular: {gaps:?}");
+    }
+
+    #[test]
+    fn standing_still_shifts_its_weight_only_a_little() {
+        for pet in PETS.iter() {
+            for i in 0..300 {
+                let r = sample(pet, Clip::Stand, i as f32 * 0.1, &Push::NONE);
+                assert!(r.dx.abs() <= 0.5 && r.rot.abs() <= 2.0, "{} at {}", pet.name, i);
             }
         }
     }

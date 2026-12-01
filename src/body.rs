@@ -136,6 +136,11 @@ pub(crate) struct Body {
     pub flurry: f32,   // seconds until something drifts past again
     pub falling: u32,  // how many more drift past this time
     pub fall_gap: f32, // seconds until the next one
+    pub from: Rig,     // how it looked when the last act ended, to melt from
+    pub last: Rig,     // how it looked last frame
+    pub blend: f32,    // seconds since the act changed
+    pub faced: i32,    // the way it faced last frame, to notice it turning round
+    pub turned: f32,   // seconds since it turned round
 }
 
 impl Body {
@@ -144,6 +149,11 @@ impl Body {
             mode: Mode::Rest,
             clip: None,
             shown: Clip::Stand,
+            from: Rig::REST,
+            last: Rig::REST,
+            blend: BLEND,
+            faced: 1,
+            turned: TURN,
             t: 0.0,
             facing: 1,
             feet: (0.0, 0.0),
@@ -1252,6 +1262,23 @@ fn key_of(r: &Rig, c: Clip, px: f32, body_w: f32, body_h: f32, hover: bool) -> u
     k
 }
 
+/// How long turning round takes.
+pub(crate) const TURN: f32 = 0.16;
+
+/// The body as it is shown right now: the act, melting out of the one before, squeezed thin for a
+/// moment when it turns round (the picture flips at once; the squeeze makes that look like a turn).
+pub(crate) fn posed(b: &Body, pet: &Pet, clip: Clip) -> Rig {
+    let mut r = sample(pet, clip, b.t, &b.push());
+    // things the mouse moves directly follow it at once
+    if b.blend < BLEND && !matches!(clip, Clip::Held | Clip::Pull) {
+        r = b.from.mix(&r, smooth(b.blend / BLEND));
+    }
+    if b.turned < TURN && matches!(b.mode, Mode::Rest | Mode::Walk | Mode::Route) {
+        r.sx *= 0.35 + 0.65 * smooth(b.turned / TURN);
+    }
+    r
+}
+
 /// Is anything going on that needs every frame?
 pub(crate) fn lively() -> bool {
     let s = ST.lock().unwrap();
@@ -1260,7 +1287,8 @@ pub(crate) fn lively() -> bool {
     // a reading pet holds still between looking up and turning a page
     let reading = b.mode == Mode::Rest && b.clip == Some(Clip::Read) && !crate::anim::read_moving(b.t);
     let acting = b.clip.is_some() && !reading;
-    !(still || reading) || s.down || !b.parts.is_empty() || b.meal.is_some() || acting || b.perch.is_some() || ball::BALL.lock().unwrap().out
+    let changing = b.blend < BLEND || b.turned < TURN;
+    !(still || reading) || changing || s.down || !b.parts.is_empty() || b.meal.is_some() || acting || b.perch.is_some() || ball::BALL.lock().unwrap().out
 }
 
 /// The line that reaches out of the window right now.
@@ -1963,11 +1991,21 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
         // the running act
         let clip = s.body.clip(mood);
         if clip != s.body.shown {
+            // melt from how it looked a moment ago (even if that was the middle of another melt)
+            s.body.from = s.body.last;
+            s.body.blend = 0.0;
             s.body.shown = clip;
             s.body.t = 0.0;
             s.body.emit = 0.0;
         } else {
             s.body.t += dt;
+        }
+        s.body.blend += dt;
+        if s.body.facing != s.body.faced {
+            s.body.faced = s.body.facing;
+            s.body.turned = 0.0;
+        } else {
+            s.body.turned += dt;
         }
         emit(&mut s.body, clip, pet, px, dt);
         weather(s, pet, px, dt);
@@ -2013,7 +2051,8 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
         }
 
         // repaint only when the picture changed
-        let mut rig = sample(pet, clip, s.body.t, &s.body.push());
+        let mut rig = posed(&s.body, pet, clip);
+        s.body.last = rig;
         if s.body.carrying {
             rig.prop = Prop::Ball;
         }
@@ -2024,7 +2063,9 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
         s.body.since += dt;
         // acts look fine at 20 pictures a second; only real movement gets every frame
         let moving = matches!(s.body.mode, Mode::Walk | Mode::Route | Mode::Held | Mode::Pull | Mode::Air | Mode::Web) || clip.travel(s.body.t) != 0.0;
-        let due = s.body.since >= if calm { 0.12 } else if moving { 0.0 } else { 0.045 };
+        // a melt or a turn is quick: every frame of it, or it would jump after all
+        let changing = s.body.blend < BLEND + 0.04 || s.body.turned < TURN + 0.04;
+        let due = s.body.since >= if changing || moving { 0.0 } else if calm { 0.12 } else { 0.045 };
         let repaint = moved || (due && (alive || key != s.body.key));
         if repaint {
             s.body.key = key;

@@ -202,10 +202,11 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let fact = if ms.open { None } else { fact }; // the hub has the stage
     let u = |v: i32| (v as f32 * scale).round() as i32;
     // the pet: what its body is doing, and the little things flying around it
-    let (g, clip, t, facing, push, parts, meal, hungry_for, resting, trail, hat, carrying) = {
+    let (g, clip, t, posed, facing, parts, meal, hungry_for, resting, trail, hat, carrying) = {
         let s = ST.lock().unwrap();
         let b = &s.body;
-        (geo(&s), b.clip(pose), b.t, b.facing, b.push(), b.parts.clone(), b.meal, b.food, b.mode == Mode::Rest, b.trail.clone(), body::hat(&s), b.carrying)
+        let clip = b.clip(pose);
+        (geo(&s), clip, b.t, body::posed(b, pet, clip), b.facing, b.parts.clone(), b.meal, b.food, b.mode == Mode::Rest, b.trail.clone(), body::hat(&s), b.carrying)
     };
     let scarf = seasons::scarf(ST.lock().unwrap().look);
     let (w, h) = (g.w, g.h);
@@ -225,7 +226,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let (cx, base_y) = g.origin();
     let cy = base_y;
     let (feet_x, feet_y) = g.feet();
-    let mut rig = sample(pet, clip, t, &push);
+    let mut rig = posed;
     rig.hat = hat;
     rig.scarf = scarf;
     if carrying {
