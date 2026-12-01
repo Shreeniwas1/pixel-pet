@@ -140,6 +140,29 @@ pub(crate) unsafe fn idle_secs() -> u64 {
     (GetTickCount().wrapping_sub(li.dwTime) / 1000) as u64
 }
 
+/// Is some program keeping the screen on? Video players and browsers playing a film tell Windows
+/// not to turn the display off, so this says somebody is watching without touching anything.
+#[cfg(windows)]
+pub(crate) unsafe fn screen_kept_on() -> bool {
+    const SYSTEM_EXECUTION_STATE: i32 = 16; // POWER_INFORMATION_LEVEL
+    const ES_DISPLAY_REQUIRED: u32 = 2;
+    let mut state = 0u32;
+    let ok = windows_sys::Win32::System::Power::CallNtPowerInformation(SYSTEM_EXECUTION_STATE, null(), 0, &mut state as *mut u32 as *mut _, 4) == 0;
+    ok && state & ES_DISPLAY_REQUIRED != 0
+}
+
+/// Linux and macOS have no such question here yet; a video playing still counts.
+#[cfg(not(windows))]
+pub(crate) unsafe fn screen_kept_on() -> bool {
+    false
+}
+
+/// Is somebody at the PC? They touched the mouse or keyboard lately, a video is playing, or a film
+/// or game fills the front while something keeps the screen on.
+pub(crate) unsafe fn present(idle: u64, busy: bool) -> bool {
+    idle < crate::screentime::IDLE || crate::media::VIDEO.load(Relaxed) || (busy && screen_kept_on())
+}
+
 // ======================================================================
 // clock, network counters, number formatting
 // ======================================================================

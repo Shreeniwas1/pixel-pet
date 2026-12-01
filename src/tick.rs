@@ -172,9 +172,15 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
         // screen time: the program in front, while somebody is there
         // a focus round running on this pet (the second pet leaves it all to the first)
         let in_round = s.focus && s.pomo_running && s.pomo_phase == 0 && !friend::is_friend();
+        // somebody is here: they touched something lately, or they are watching a film
+        crate::media::WATCH.store(idle >= 60 && !friend::is_friend(), Relaxed);
+        let here = present(idle, busy);
+        if look && here && !friend::is_friend() && s.stats.seen(now) {
+            save_stats(&s); // a new day began: keep its start even if the PC goes off soon
+        }
         if look {
             let secs = COUNTED.lock().unwrap().replace(Instant::now()).map_or(0, |t| t.elapsed().as_secs_f32().round() as u32);
-            if idle < screentime::IDLE && secs <= 5 && !friend::is_friend() {
+            if here && secs <= 5 && !friend::is_friend() {
                 if let Some(exe) = screentime::program(&app) {
                     if s.screen_on {
                         s.screen.add((now / 1440) as u32, &exe, secs);
@@ -435,6 +441,7 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
         if s.tick % 120 == 0 {
             save_cfg(&s);
             save_usage(&s);
+            save_stats(&s); // the end of the day moves on all the time
         }
     }
     if close_hub {

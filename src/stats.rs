@@ -8,6 +8,36 @@ pub struct Stats {
     pub goal: u32,                  // sessions per day
     pub hours: [u32; 24],           // minutes focused in each hour of the day, all kept
     pub stopped: Vec<(u32, u32)>,   // (day, rounds stopped before the end), ascending
+    pub spans: Vec<(u32, u32, u32)>, // (day, first and last minute somebody was there), ascending
+    pub records: [u32; 4],          // the best ever, kept beyond the 90 days: see `Records`
+}
+
+/// Until 4 in the morning it is still the day before: a late night ends a day, it does not start one.
+pub const DAY_TURNS: u32 = 4 * 60;
+
+/// The day a moment (local minutes since 1970) belongs to, and its minute in that day. The minute
+/// runs on past midnight, up to 4 a.m. (1440 + 240).
+pub fn day_of(now: i64) -> (u32, u32) {
+    let d = (now - DAY_TURNS as i64).div_euclid(1440).max(0);
+    (d as u32, (now - d * 1440).max(0) as u32)
+}
+
+/// The best ever: rounds in one day, minutes in one day, minutes in seven days in a row, days in a row.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Records {
+    pub rounds: u32,
+    pub day_minutes: u32,
+    pub week_minutes: u32,
+    pub streak: u32,
+}
+
+/// When days started and ended over a stretch of days.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct DayTimes {
+    pub start: Option<u32>, // average first minute
+    pub end: Option<u32>,   // average last minute (past 1440 after midnight)
+    pub late: u32,          // days that ended after midnight
+    pub days: u32,          // days with anything in them
 }
 
 pub struct Week {
@@ -19,7 +49,69 @@ pub struct Week {
 
 impl Stats {
     pub const fn new() -> Stats {
-        Stats { days: Vec::new(), goal: 4, hours: [0; 24], stopped: Vec::new() }
+        Stats { days: Vec::new(), goal: 4, hours: [0; 24], stopped: Vec::new(), spans: Vec::new(), records: [0; 4] }
+    }
+
+    /// Somebody is at the PC at local minute `now`. Returns true when that starts a new day (worth
+    /// saving at once; the rest is saved now and then).
+    pub fn seen(&mut self, now: i64) -> bool {
+        let (day, m) = day_of(now);
+        match self.spans.iter_mut().find(|s| s.0 == day) {
+            Some(s) => {
+                s.1 = s.1.min(m);
+                s.2 = s.2.max(m);
+                false
+            }
+            None => {
+                self.spans.push((day, m, m));
+                self.spans.sort();
+                self.spans.retain(|s| s.0 + KEEP_DAYS > day);
+                true
+            }
+        }
+    }
+
+    /// (first, last) minute of a day, if anybody was there.
+    pub fn span(&self, day: u32) -> Option<(u32, u32)> {
+        self.spans.iter().find(|s| s.0 == day).map(|s| (s.1, s.2))
+    }
+
+    /// Starts and ends over the `n` days ending `day`. Today's end is not over yet, so the ends
+    /// and late nights count the days before it.
+    pub fn day_times(&self, day: u32, n: u32) -> DayTimes {
+        let within = |d: u32| d <= day && d + n > day;
+        let all: Vec<&(u32, u32, u32)> = self.spans.iter().filter(|s| within(s.0)).collect();
+        let done: Vec<&&(u32, u32, u32)> = all.iter().filter(|s| s.0 < day).collect();
+        let avg = |v: Vec<u32>| (!v.is_empty()).then(|| v.iter().sum::<u32>() / v.len() as u32);
+        DayTimes {
+            start: avg(all.iter().map(|s| s.1).collect()),
+            end: avg(done.iter().map(|s| s.2).collect()),
+            late: done.iter().filter(|s| s.2 >= 1440).count() as u32,
+            days: all.len() as u32,
+        }
+    }
+
+    /// Minutes focused on each of the `n` days ending `day` (oldest first).
+    pub fn minutes_n(&self, day: u32, n: u32) -> Vec<u32> {
+        (0..n).map(|i| day.checked_sub(n - 1 - i).map_or(0, |d| self.days.iter().find(|x| x.0 == d).map_or(0, |x| x.2))).collect()
+    }
+
+    /// The best ever: what is kept, or what the history shows if that is better.
+    pub fn records(&self) -> Records {
+        let mut r = Records { rounds: self.records[0], day_minutes: self.records[1], week_minutes: self.records[2], streak: self.records[3] };
+        for &(d, s, m) in &self.days {
+            r.rounds = r.rounds.max(s);
+            r.day_minutes = r.day_minutes.max(m);
+            r.week_minutes = r.week_minutes.max(self.week(d).minutes);
+        }
+        r.streak = r.streak.max(self.best_streak());
+        r
+    }
+
+    /// Keep the best ever, so the records outlive the 90 days of history.
+    fn keep_records(&mut self) {
+        let r = self.records();
+        self.records = [r.rounds, r.day_minutes, r.week_minutes, r.streak];
     }
 
     /// Count the minutes of a round that ended at `end` (minutes after midnight) in the hours they
@@ -73,6 +165,7 @@ impl Stats {
             }
         }
         self.days.retain(|d| d.0 + KEEP_DAYS > day);
+        self.keep_records();
         self.today(day).0 == self.goal
     }
 
@@ -161,16 +254,26 @@ impl Stats {
         for (d, n) in &self.stopped {
             t.push_str(&format!("x {d} {n}\n"));
         }
+        // two numbers a line, as an older version reads three numbers as a day of focus
+        for (d, first, last) in &self.spans {
+            t.push_str(&format!("s {d} {first}\ne {d} {last}\n"));
+        }
+        for (i, v) in self.records.iter().enumerate().filter(|(_, v)| **v > 0) {
+            t.push_str(&format!("r {i} {v}\n"));
+        }
         t
     }
 
     pub fn load_text(&mut self, txt: &str) {
         self.days.clear();
         self.stopped.clear();
+        self.spans.clear();
         self.hours = [0; 24];
+        self.records = [0; 4];
+        let mut ends: Vec<(u32, u32)> = Vec::new();
         for l in txt.lines() {
             let (kind, rest) = match l.trim_start().split_once(' ') {
-                Some((k @ ("h" | "x"), r)) => (k, r),
+                Some((k @ ("h" | "x" | "s" | "e" | "r"), r)) => (k, r),
                 _ => ("", l),
             };
             let v: Vec<u32> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
@@ -178,11 +281,20 @@ impl Stats {
                 ("", &[d, s, m]) => self.days.push((d, s, m)),
                 ("h", &[h, m]) if h < 24 => self.hours[h as usize] = m,
                 ("x", &[d, n]) => self.stopped.push((d, n)),
+                ("s", &[d, m]) => self.spans.push((d, m, m)),
+                ("e", &[d, m]) => ends.push((d, m)),
+                ("r", &[i, v]) if (i as usize) < self.records.len() => self.records[i as usize] = v,
                 _ => {}
+            }
+        }
+        for (d, m) in ends {
+            if let Some(s) = self.spans.iter_mut().find(|s| s.0 == d) {
+                s.2 = s.2.max(m);
             }
         }
         self.days.sort();
         self.stopped.sort();
+        self.spans.sort();
     }
 }
 
@@ -311,5 +423,61 @@ mod tests {
         let mut t = Stats::new();
         t.load_text(&s.to_text());
         assert_eq!(t.days, s.days);
+    }
+
+    #[test]
+    fn a_day_runs_on_until_four_in_the_morning() {
+        let day = 20_000i64;
+        assert_eq!(day_of(day * 1440 + 9 * 60), (20_000, 9 * 60));
+        // half past one at night still belongs to the day before, as minute 1530
+        assert_eq!(day_of((day + 1) * 1440 + 90), (20_000, 1440 + 90));
+        assert_eq!(day_of((day + 1) * 1440 + 4 * 60), (20_001, 4 * 60));
+    }
+
+    #[test]
+    fn the_first_and_last_moment_of_each_day_are_kept_with_late_nights() {
+        let mut s = Stats::new();
+        let at = |d: i64, h: i64, m: i64| d * 1440 + h * 60 + m;
+        assert!(s.seen(at(100, 9, 40)), "the first moment starts a day");
+        assert!(!s.seen(at(100, 13, 0)));
+        assert!(!s.seen(at(101, 1, 15)), "a quarter past one is still day 100");
+        assert_eq!(s.span(100), Some((9 * 60 + 40, 1440 + 75)));
+        assert!(s.seen(at(101, 10, 0)));
+        let t = s.day_times(101, 7);
+        assert_eq!((t.start, t.end, t.late, t.days), (Some((580 + 600) / 2), Some(1440 + 75), 1, 2));
+        // today's end is not over, so it does not count yet
+        assert_eq!(Stats::new().day_times(5, 7), DayTimes::default());
+    }
+
+    #[test]
+    fn records_outlive_the_kept_history_and_older_versions_ignore_the_new_lines() {
+        let mut s = Stats::new();
+        for _ in 0..5 {
+            s.record(10, 25);
+        }
+        s.record(11, 50);
+        s.seen(10 * 1440 + 600);
+        let r = s.records();
+        assert_eq!((r.rounds, r.day_minutes, r.week_minutes, r.streak), (5, 125, 175, 2));
+        // a long time later the days are gone from the history, the records are not
+        let text = s.to_text();
+        let mut later = Stats::new();
+        later.load_text(&text);
+        later.days.clear();
+        assert_eq!(later.records().rounds, 5);
+        assert_eq!(later.span(10), Some((600, 600)));
+        // every new line has two numbers: an older version only reads three-number lines as days
+        for l in text.lines().filter(|l| l.starts_with(['s', 'e', 'r'])) {
+            assert_eq!(l.split_whitespace().filter(|w| w.parse::<u32>().is_ok()).count(), 2, "{l}");
+        }
+    }
+
+    #[test]
+    fn minutes_per_day_for_the_heatmap() {
+        let mut s = Stats::new();
+        s.record(98, 25);
+        s.record(100, 50);
+        assert_eq!(s.minutes_n(100, 4), vec![0, 25, 0, 50]);
+        assert_eq!(s.minutes_n(1, 3), vec![0, 0, 0]);
     }
 }
