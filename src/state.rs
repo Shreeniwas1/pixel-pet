@@ -465,7 +465,7 @@ pub(crate) static ST: Mutex<State> = Mutex::new(State {
     walk_on: true,
     tricks_on: true,
     gravity: true,
-    click_hits: true,
+    click_hits: false,
     visit_on: true,
     dance_on: true,
     talk_on: true,

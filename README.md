@@ -92,7 +92,7 @@ Free and open source. One small program, no installer, no account, no telemetry.
 
 ### A pet that is alive
 
-- **Hands on.** Stroke it, click to hit it (it goes dizzy), pull it until it stretches, pick it up and throw it.
+- **Hands on.** Stroke it, pull it until it stretches, pick it up and throw it. A click opens the hub; set left click to hit and it goes dizzy.
 - **Feed it.** Pizza and coffee for people, fish for the cat, fuel and nitro for the car. Coffee and nitro make it run.
 - **Plays with you.** Throw the ball and it fetches. Give it a friend and they visit, dance and chase each other.
 - **Gets about.** Walks on your windows if you let it, and to your other monitors: across, up stairs or a ladder,
