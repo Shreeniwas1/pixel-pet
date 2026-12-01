@@ -1335,6 +1335,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             reanchor(hw(&PET_WND), |s| {
                 s.body.stop();
                 s.body.meal = None;
+                s.body.owed = None;
                 s.pet = pack::still(wp);
             });
         }

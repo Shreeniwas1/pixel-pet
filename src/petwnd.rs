@@ -218,6 +218,7 @@ pub(crate) unsafe fn settle(hwnd: HWND) {
         reanchor(hwnd, |s| {
             s.body.stop();
             s.body.meal = None;
+            s.body.owed = None;
             s.pet = pack::still(pet);
         });
     }
@@ -679,6 +680,7 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
                 reanchor(hwnd, |s| {
                     s.body.stop();
                     s.body.meal = None;
+                    s.body.owed = None;
                     s.pet = pack::still(i);
                 });
             }
