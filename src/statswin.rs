@@ -6,42 +6,78 @@ use crate::prelude::*;
 // stats window (custom pixel-drawn, like the todo window)
 // ======================================================================
 
-/// Two columns side by side: focus on the left, you and your PC on the right.
+/// Two columns side by side: focus on the left, you and your PC on the right. It opens like this.
 pub(crate) const STATS_W: i32 = 946;
 pub(crate) const STATS_H: i32 = 496;
-/// One column with its margins, and how far the right one is moved over.
-const COL_W: i32 = 480;
-const RIGHT: i32 = 466;
+/// One column, for a tall narrow window: the right-hand cards go under the left-hand ones.
+pub(crate) const TALL_W: i32 = 480;
+pub(crate) const TALL_H: i32 = 892;
 pub(crate) const RANGES: [(u32, &str); 3] = [(7, "7D"), (14, "14D"), (30, "30D")];
+const PAD: i32 = 14;
+const COL_GAP: i32 = 14;
+/// In one column the right-hand cards move down by this much, to sit under the left-hand ones.
+const DOWN: i32 = 450 - 42;
+/// The smallest the window can be made, at 100% scale.
+const MIN_W: i32 = 320;
+const MIN_H: i32 = 300;
 
-/// DPI scale for the stats window, capped so the whole window fits the screen.
-pub(crate) fn stats_dpi(s: &State) -> f32 {
-    s.stats_scale.min(s.max_scale * MENU_H as f32 / STATS_H as f32)
+/// How the stats fill a window `w` x `h` pixels big: everything is drawn `z` times its layout
+/// size, in two columns or one (whichever comes out bigger), and stretched across the width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Fit {
+    pub z: f32,
+    pub lw: i32, // the window's width in layout units
+    pub wide: bool,
+}
+
+pub(crate) fn fit(w: i32, h: i32) -> Fit {
+    let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+    let two = (w / STATS_W as f32).min(h / STATS_H as f32);
+    let one = (w / TALL_W as f32).min(h / TALL_H as f32);
+    let (z, wide) = if two >= one { (two, true) } else { (one, false) };
+    let z = z.max(0.05);
+    Fit { z, lw: ((w / z) as i32).max(if wide { STATS_W } else { TALL_W }), wide }
+}
+
+pub(crate) fn scaler(z: f32) -> impl Fn(i32) -> i32 {
+    move |v: i32| (v as f32 * z).round() as i32
 }
 
 pub(crate) struct SLay {
     pub close: RECT,
     pub ranges: [RECT; 3],
     pub title_h: i32,
+    /// x and width of the left column (focus) and the right one (you and your PC), in layout
+    /// units; in one column both are the same.
+    pub left: (i32, i32),
+    pub right: (i32, i32),
+    /// How far down the right-hand cards sit from where they are in two columns.
+    pub down: i32,
 }
 
-pub(crate) fn slay(k: &dyn Fn(i32) -> i32) -> SLay {
+pub(crate) fn slay(k: &dyn Fn(i32) -> i32, f: Fit) -> SLay {
+    let (left, right, down) = if f.wide {
+        let cw = (f.lw - 2 * PAD - COL_GAP) / 2;
+        ((PAD, cw), (PAD + cw + COL_GAP, f.lw - 2 * PAD - COL_GAP - cw), 0)
+    } else {
+        ((PAD, f.lw - 2 * PAD), (PAD, f.lw - 2 * PAD), DOWN)
+    };
     let mut ranges = [NO_RECT; 3];
     for (i, r) in ranges.iter_mut().enumerate() {
-        *r = rc(k(COL_W - 14 - 3 * 44 - 2 * 6 + i as i32 * 50), k(128), k(44), k(24));
+        *r = rc(k(left.0 + left.1 - 3 * 44 - 2 * 6 + i as i32 * 50), k(128), k(44), k(24));
     }
-    SLay { close: rc(k(STATS_W - 3 - 28), k(3), k(24), k(24)), ranges, title_h: k(30) }
+    SLay { close: rc(k(f.lw - 3 - 28), k(3), k(24), k(24)), ranges, title_h: k(30), left, right, down }
 }
 
 /// The AI token card (x, y, width, height) and its bar-chart area (x, y, width, height).
-pub(crate) fn token_card(k: &dyn Fn(i32) -> i32) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
-    let (x, y, cw, ch) = (k(RIGHT + 14), k(170), k(COL_W) - 2 * k(14), k(84));
+pub(crate) fn token_card(k: &dyn Fn(i32) -> i32, l: &SLay) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
+    let (x, y, cw, ch) = (k(l.right.0), k(170 + l.down), k(l.right.1), k(84));
     ((x, y, cw, ch), (x + cw / 2 + k(8), y + k(8), cw / 2 - k(20), k(52)))
 }
 
 /// x and width of each of the `n` per-day bars inside the chart area.
-pub(crate) fn token_bar_slots(k: &dyn Fn(i32) -> i32, n: usize) -> Vec<(i32, i32)> {
-    let (_, (gx, _, gw, _)) = token_card(k);
+pub(crate) fn token_bar_slots(k: &dyn Fn(i32) -> i32, l: &SLay, n: usize) -> Vec<(i32, i32)> {
+    let (_, (gx, _, gw, _)) = token_card(k, l);
     let nn = n as i32;
     let gap = if nn <= 7 { k(6) } else if nn <= 14 { k(3) } else { k(1) };
     let bw = ((gw - (nn - 1) * gap) / nn).max(1);
@@ -50,15 +86,18 @@ pub(crate) fn token_bar_slots(k: &dyn Fn(i32) -> i32, n: usize) -> Vec<(i32, i32
 
 /// What the mouse is over: 10 = close, 20..=22 = range buttons, 100.. = a token bar
 /// (`bars` is how many are drawn, 0 when the card shows none), -1 = nothing.
-pub(crate) fn stats_hit(k: &dyn Fn(i32) -> i32, x: i32, y: i32, bars: usize) -> i32 {
-    let l = slay(k);
+pub(crate) fn stats_hit(k: &dyn Fn(i32) -> i32, l: &SLay, x: i32, y: i32, bars: usize) -> i32 {
     if bars > 0 {
-        let (_, (_, gy, _, gh)) = token_card(k);
+        let (_, (_, gy, _, gh)) = token_card(k, l);
         if y >= gy && y < gy + gh {
-            for (i, (bx, bw)) in token_bar_slots(k, bars).into_iter().enumerate() {
-                if x >= bx - k(2) && x < bx + bw + k(2) {
-                    return 100 + i as i32;
-                }
+            // the nearest bar within reach, so thin bars close together are told apart
+            let near = token_bar_slots(k, l, bars)
+                .into_iter()
+                .enumerate()
+                .filter(|(_, (bx, bw))| x >= bx - k(2) && x < bx + bw + k(2))
+                .min_by_key(|(_, (bx, bw))| (2 * x + 1 - (2 * bx + bw)).abs()); // pixel centre to bar centre, doubled
+            if let Some((i, _)) = near {
+                return 100 + i as i32;
             }
         }
     }
@@ -82,9 +121,16 @@ pub(crate) unsafe fn seg_bar(dc: HDC, x: i32, y: i32, w: i32, h: i32, pct: f32, 
     }
 }
 
+/// The window's size in pixels and how the stats fit it.
+unsafe fn view(hwnd: HWND) -> (i32, i32, Fit) {
+    let mut r = NO_RECT;
+    GetWindowRect(hwnd, &mut r);
+    let (w, h) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
+    (w, h, fit(w, h))
+}
+
 pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     struct Snap {
-        dpi: f32,
         happy: f32,
         energy: f32,
         mood: &'static str,
@@ -113,7 +159,6 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
         let day = (local_now().0 / 1440) as u32;
         let w = s.stats.week(day);
         Snap {
-            dpi: stats_dpi(&s),
             ai_on: s.tokens_on,
             cache: s.cache_on,
             happy: s.mood.happy,
@@ -138,10 +183,13 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
             span: s.screen.total(day, RANGES[s.stats_range].0),
         }
     };
-    let k = |v: i32| (v as f32 * sn.dpi).round() as i32;
-    let (w, h) = (k(STATS_W), k(STATS_H));
-    let (w0, rcol) = (k(COL_W), k(RIGHT)); // a column, and where the right one starts
-    let lay = slay(&k);
+    let (w, h, f) = view(hwnd);
+    let k = scaler(f.z);
+    let lay = slay(&k, f);
+    // the left column (focus) and the right one (you and your PC), in pixels
+    let (lx, lw) = (k(lay.left.0), k(lay.left.1));
+    let (qx, qw) = (k(lay.right.0), k(lay.right.1));
+    let ry = |y: i32| k(y + lay.down);
     let hover = STATS_HOVER.load(Relaxed);
 
     let mut ps: PAINTSTRUCT = zeroed();
@@ -173,14 +221,14 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
 
     // three headline cards
     let gap = k(8);
-    let cw = (w0 - 2 * k(14) - 2 * gap) / 3;
+    let cw = (lw - 2 * gap) / 3;
     let cards = [
         ("TODAY", format!("{}/{}", sn.today.0, sn.goal), format!("{} MIN FOCUSED", sn.today.1), TOMATO),
         ("STREAK", format!("{}D", sn.streak), format!("BEST EVER {}D", sn.best_streak), GREEN),
         ("THIS WEEK", format!("{}", sn.week.0), format!("{}H {:02}M FOCUSED", sn.week.1 / 60, sn.week.1 % 60), UP_BLUE),
     ];
     for (i, (label, value, sub, accent)) in cards.into_iter().enumerate() {
-        let x = k(14) + i as i32 * (cw + gap);
+        let x = lx + i as i32 * (cw + gap);
         let y = k(42);
         fill(dc, x, y, cw, k(76), accent);
         fill(dc, x + k(2), y + k(2), cw - k(4), k(72), theme().panel);
@@ -207,19 +255,19 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     .into_iter()
     .enumerate()
     {
-        let y = k(42) + i as i32 * k(26);
+        let y = ry(42) + i as i32 * k(26);
         SetTextColor(dc, CREAM);
-        let mut r = rc(rcol + k(14), y, k(80), k(22));
+        let mut r = rc(qx, y, k(80), k(22));
         text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER);
-        seg_bar(dc, rcol + k(96), y + k(5), w0 - k(96) - k(110), k(12), pct, col, k(2));
+        seg_bar(dc, qx + k(82), y + k(5), qw - k(82) - k(96), k(12), pct, col, k(2));
         SetTextColor(dc, col);
-        let mut r = rc(rcol + w0 - k(104), y, k(90), k(22));
+        let mut r = rc(qx + qw - k(90), y, k(90), k(22));
         text_at(dc, &val, &mut r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
     }
 
     // chart header with the range switch
     SetTextColor(dc, theme().accent);
-    let mut r = rc(k(14), k(128), k(250), k(24));
+    let mut r = rc(lx, k(128), k(250), k(24));
     text_at(dc, "FOCUS SESSIONS PER DAY", &mut r, DT_SINGLELINE | DT_VCENTER);
     for (i, rect) in lay.ranges.iter().enumerate() {
         let active = i == sn.range;
@@ -233,7 +281,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     }
 
     // the bar chart, with a dashed line at the daily goal
-    let (cx0, cy0, cw2, ch2) = (k(14), k(158), w0 - k(28), k(136));
+    let (cx0, cy0, cw2, ch2) = (lx, k(158), lw, k(136));
     fill(dc, cx0, cy0, cw2, ch2, theme().panel_edge);
     fill(dc, cx0 + k(2), cy0 + k(2), cw2 - k(4), ch2 - k(4), theme().panel);
     let n = sn.days.len() as i32;
@@ -273,7 +321,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
         text_at(dc, ["S", "M", "T", "W", "T", "F", "S"][wd as usize], &mut r, DT_SINGLELINE | DT_CENTER);
     }
     SetTextColor(dc, theme().dim);
-    let mut r = rc(k(14), cy0 + ch2 + k(18), w0 - k(28), k(14));
+    let mut r = rc(lx, cy0 + ch2 + k(18), lw, k(14));
     text_at(dc, &format!("GREEN = GOAL MET ({} PER DAY)   RED = TODAY   DASHED = GOAL", sn.goal), &mut r, DT_SINGLELINE | DT_VCENTER);
 
     // all-time totals
@@ -283,7 +331,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     });
     let avg = if active > 0 { sessions as f32 / active as f32 } else { 0.0 };
     SelectObject(dc, f14);
-    let ty = k(392);
+    let ty = ry(392);
     for (i, (label, val)) in [
         ("ALL TIME", format!("{} SESSIONS, {}H {:02}M", sessions, minutes / 60, minutes % 60)),
         ("ACTIVE DAYS", format!("{}   ({:.1} SESSIONS EACH)", active, avg)),
@@ -295,16 +343,16 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     {
         let y = ty + i as i32 * k(20);
         SetTextColor(dc, theme().dim);
-        let mut r = rc(rcol + k(14), y, k(120), k(20));
+        let mut r = rc(qx, y, k(120), k(20));
         text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER);
         SetTextColor(dc, CREAM);
-        let mut r = rc(rcol + k(136), y, w0 - k(150), k(20));
+        let mut r = rc(qx + k(122), y, qw - k(122), k(20));
         text_at(dc, &val, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
 
     // when focus comes easiest, and how many rounds were seen through
     {
-        let (x, y, cw, ch) = (k(14), k(340), w0 - 2 * k(14), k(100));
+        let (x, y, cw, ch) = (lx, k(340), lw, k(100));
         fill(dc, x, y, cw, ch, TOMATO);
         fill(dc, x + k(2), y + k(2), cw - k(4), ch - k(4), theme().panel);
         let (done, stopped) = sn.rounds;
@@ -354,13 +402,13 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     }
 
     // data usage
-    let uw = (w0 - 2 * k(14) - gap) / 2;
+    let uw = (qw - gap) / 2;
     for (i, (label, rx, tx)) in [("DATA TODAY", sn.usage[0], sn.usage[1]), ("DATA THIS MONTH", sn.usage[2], sn.usage[3])]
         .into_iter()
         .enumerate()
     {
-        let x = rcol + k(14) + i as i32 * (uw + gap);
-        let y = k(100);
+        let x = qx + i as i32 * (uw + gap);
+        let y = ry(100);
         fill(dc, x, y, uw, k(60), UP_BLUE);
         fill(dc, x + k(2), y + k(2), uw - k(4), k(56), theme().panel);
         SelectObject(dc, f12);
@@ -380,7 +428,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
     {
         let tv = TOK.lock().unwrap().clone();
         let n = RANGES[sn.range].0 as usize;
-        let ((x, y, cwid, chei), (_gx, gy, _gw, gh)) = token_card(&k);
+        let ((x, y, cwid, chei), (_gx, gy, _gw, gh)) = token_card(&k, &lay);
         fill(dc, x, y, cwid, chei, PINK);
         fill(dc, x + k(2), y + k(2), cwid - k(4), chei - k(4), theme().panel);
         SelectObject(dc, f12);
@@ -428,7 +476,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
             // per-day bars for the period, today in red
             let peak = days.iter().copied().max().unwrap_or(0).max(1);
             let nn = days.len() as i32;
-            let slots = token_bar_slots(&k, days.len());
+            let slots = token_bar_slots(&k, &lay, days.len());
             let hot_bar = if hover >= 100 { Some((hover - 100) as usize) } else { None };
             for (i, v) in days.iter().enumerate() {
                 let (bx, bw) = slots[i];
@@ -474,7 +522,7 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
 
     // screen time: the programs in front today, and the average over the chosen days
     {
-        let (x, y, cw, ch) = (rcol + k(14), k(264), w0 - 2 * k(14), k(114));
+        let (x, y, cw, ch) = (qx, ry(264), qw, k(114));
         fill(dc, x, y, cw, ch, GREEN);
         fill(dc, x + k(2), y + k(2), cw - k(4), ch - k(4), theme().panel);
         let lw = cw / 3;
@@ -544,17 +592,59 @@ fn bar_count() -> usize {
     if on && TOK.lock().unwrap().found { RANGES[range].0 as usize } else { 0 }
 }
 
+/// Which edge or corner of a `w` x `h` window the point is on, as a Windows hit-test code
+/// (HTLEFT..=HTBOTTOMRIGHT), or 0 when it is inside. `grip` is how thick the edge is.
+#[cfg_attr(not(windows), allow(dead_code))] // resizing by the edges is Windows only for now
+pub(crate) fn edge_at(x: i32, y: i32, w: i32, h: i32, grip: i32) -> isize {
+    let (l, r, t, b) = (x < grip, x >= w - grip, y < grip, y >= h - grip);
+    match (l, r, t, b) {
+        (true, _, true, _) => 13, // HTTOPLEFT
+        (_, true, true, _) => 14, // HTTOPRIGHT
+        (true, _, _, true) => 16, // HTBOTTOMLEFT
+        (_, true, _, true) => 17, // HTBOTTOMRIGHT
+        (true, ..) => 10,         // HTLEFT
+        (_, true, ..) => 11,      // HTRIGHT
+        (_, _, true, _) => 12,    // HTTOP
+        (.., true) => 15,         // HTBOTTOM
+        _ => 0,
+    }
+}
+
 pub(crate) unsafe extern "system" fn stats_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let (mx, my) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
-    let k_of = |dpi: f32| move |v: i32| (v as f32 * dpi).round() as i32;
     match msg {
         WM_PAINT => {
             stats_paint(hwnd);
             0
         }
         WM_DPICHANGED => {
-            ST.lock().unwrap().stats_scale = win_scale(hwnd);
+            // the drawing follows the window's size, so taking Windows' new size is enough
             resize_for_dpi(hwnd, lp);
+            0
+        }
+        #[cfg(windows)]
+        WM_SIZE => {
+            InvalidateRect(hwnd, null(), 0);
+            0
+        }
+        #[cfg(windows)]
+        WM_GETMINMAXINFO => {
+            let d = win_scale(hwnd);
+            let mm = &mut *(lp as *mut MINMAXINFO);
+            mm.ptMinTrackSize = POINT { x: (MIN_W as f32 * d) as i32, y: (MIN_H as f32 * d) as i32 };
+            0
+        }
+        #[cfg(windows)]
+        WM_EXITSIZEMOVE => {
+            // remember the size, at 100% scale, for the next time it opens
+            let (w, h, _) = view(hwnd);
+            let d = win_scale(hwnd);
+            let mut s = ST.lock().unwrap();
+            let size = ((w as f32 / d).round() as i32, (h as f32 / d).round() as i32);
+            if s.stats_size != size {
+                s.stats_size = size;
+                save_cfg(&s);
+            }
             0
         }
         WM_ERASEBKGND => 1,
@@ -567,8 +657,17 @@ pub(crate) unsafe extern "system" fn stats_proc(hwnd: HWND, msg: u32, wp: WPARAM
         WM_NCHITTEST => {
             let mut p = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
             ScreenToClient(hwnd, &mut p);
-            let k = k_of(stats_dpi(&ST.lock().unwrap()));
-            let lay = slay(&k);
+            let (w, h, f) = view(hwnd);
+            let k = scaler(f.z);
+            let lay = slay(&k, f);
+            #[cfg(windows)]
+            {
+                let edge = edge_at(p.x, p.y, w, h, (6.0 * win_scale(hwnd)) as i32);
+                if edge != 0 {
+                    return edge; // drag an edge or corner to resize
+                }
+            }
+            let _ = (w, h);
             if p.y < lay.title_h && !contains(&lay.close, p.x, p.y) {
                 2 // HTCAPTION: drag by the title bar
             } else {
@@ -576,9 +675,10 @@ pub(crate) unsafe extern "system" fn stats_proc(hwnd: HWND, msg: u32, wp: WPARAM
             }
         }
         WM_MOUSEMOVE => {
-            let k = k_of(stats_dpi(&ST.lock().unwrap()));
+            let (_, _, f) = view(hwnd);
+            let k = scaler(f.z);
             let bars = bar_count();
-            let h = stats_hit(&k, mx, my, bars);
+            let h = stats_hit(&k, &slay(&k, f), mx, my, bars);
             // ask Windows to tell us when the mouse leaves, so the tooltip does not stick
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
@@ -594,8 +694,9 @@ pub(crate) unsafe extern "system" fn stats_proc(hwnd: HWND, msg: u32, wp: WPARAM
             0
         }
         WM_LBUTTONDOWN => {
-            let k = k_of(stats_dpi(&ST.lock().unwrap()));
-            match stats_hit(&k, mx, my, bar_count()) {
+            let (_, _, f) = view(hwnd);
+            let k = scaler(f.z);
+            match stats_hit(&k, &slay(&k, f), mx, my, bar_count()) {
                 10 => {
                     ShowWindow(hwnd, SW_HIDE);
                 }
@@ -615,15 +716,25 @@ pub(crate) unsafe extern "system" fn stats_proc(hwnd: HWND, msg: u32, wp: WPARAM
     }
 }
 
+/// The window's size in pixels for a `lw` x `lh` size at 100%, shrunk (keeping its shape)
+/// to fit a `sw` x `sh` work area.
+pub(crate) fn open_size(lw: i32, lh: i32, dpi: f32, sw: i32, sh: i32) -> (i32, i32) {
+    let (w, h) = (lw as f32 * dpi, lh as f32 * dpi);
+    let shrink = 1f32.min((sw as f32 - 16.0).max(1.0) / w).min((sh as f32 - 16.0).max(1.0) / h);
+    ((w * shrink).round() as i32, (h * shrink).round() as i32)
+}
+
 pub(crate) unsafe fn show_stats() {
     let mut w = hw(&STATS_WND);
     if w.is_null() {
         let wa = primary_work();
-        ST.lock().unwrap().stats_scale = scales(MonitorFromPoint(POINT { x: wa.left, y: wa.top }, MONITOR_DEFAULTTOPRIMARY)).0;
-        let dpi = stats_dpi(&ST.lock().unwrap());
-        let k = |v: i32| (v as f32 * dpi).round() as i32;
-        let wa = primary_work();
-        let (ww, wh) = (k(STATS_W), k(STATS_H));
+        let dpi = scales(MonitorFromPoint(POINT { x: wa.left, y: wa.top }, MONITOR_DEFAULTTOPRIMARY)).0;
+        // two columns the first time, then the size it was last left at; never bigger than the screen
+        let (lw, lh) = match ST.lock().unwrap().stats_size {
+            (w, h) if w >= MIN_W && h >= MIN_H => (w, h),
+            _ => (STATS_W, STATS_H),
+        };
+        let (ww, wh) = open_size(lw, lh, dpi, wa.right - wa.left, wa.bottom - wa.top);
         w = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             wide("PixelStatsWnd").as_ptr(),
@@ -650,32 +761,99 @@ pub(crate) unsafe fn show_stats() {
 mod hit_tests {
     use super::*;
 
+    /// Window sizes in pixels: the two layouts at a few scales, and some odd shapes.
+    fn sizes() -> Vec<(i32, i32)> {
+        let mut v = Vec::new();
+        for d in [0.75f32, 1.0, 1.25, 1.5, 2.0] {
+            for (w, h) in [(STATS_W, STATS_H), (TALL_W, TALL_H), (MIN_W, MIN_H), (1400, 500), (600, 1200), (2000, 2000)] {
+                v.push(((w as f32 * d) as i32, (h as f32 * d) as i32));
+            }
+        }
+        v
+    }
+
     #[test]
     fn hovering_a_token_bar_gives_its_index_and_empty_space_gives_none() {
-        for dpi in [1.0f32, 1.25, 2.0] {
-            let k = move |v: i32| (v as f32 * dpi).round() as i32;
+        for (w, h) in sizes() {
+            let f = fit(w, h);
+            let k = scaler(f.z);
+            let l = slay(&k, f);
             for n in [7usize, 14, 30] {
-                let slots = token_bar_slots(&k, n);
+                let slots = token_bar_slots(&k, &l, n);
                 assert_eq!(slots.len(), n);
-                let (_, (_, gy, _, gh)) = token_card(&k);
+                let (_, (_, gy, _, gh)) = token_card(&k, &l);
                 for (i, (bx, bw)) in slots.iter().enumerate() {
-                    assert_eq!(stats_hit(&k, bx + bw / 2, gy + gh / 2, n), 100 + i as i32, "bar {i} of {n} at {dpi}x");
+                    assert_eq!(stats_hit(&k, &l, bx + bw / 2, gy + gh / 2, n), 100 + i as i32, "bar {i} of {n} at {w}x{h}");
                 }
                 // above the chart, and with no bars drawn, nothing is hit
-                assert_eq!(stats_hit(&k, slots[0].0, gy - k(20), n), -1);
-                assert_eq!(stats_hit(&k, slots[0].0, gy + gh / 2, 0), -1);
+                assert_eq!(stats_hit(&k, &l, slots[0].0, gy - k(20), n), -1);
+                assert_eq!(stats_hit(&k, &l, slots[0].0, gy + gh / 2, 0), -1);
             }
         }
     }
 
     #[test]
     fn bars_stay_inside_the_card() {
-        let k = |v: i32| v;
-        let ((cx, _, cw, _), _) = token_card(&k);
-        for n in [7usize, 14, 30] {
-            let s = token_bar_slots(&k, n);
-            let (lx, lw) = s[n - 1];
-            assert!(s[0].0 >= cx && lx + lw <= cx + cw);
+        for (w, h) in sizes() {
+            let f = fit(w, h);
+            let k = scaler(f.z);
+            let l = slay(&k, f);
+            let ((cx, _, cw, _), _) = token_card(&k, &l);
+            for n in [7usize, 14, 30] {
+                let s = token_bar_slots(&k, &l, n);
+                let (lx, lw) = s[n - 1];
+                assert!(s[0].0 >= cx && lx + lw <= cx + cw);
+            }
         }
+    }
+
+    #[test]
+    fn everything_fits_inside_the_window_whatever_its_size() {
+        // the bug this guards: drawn for one size, shown in another after a monitor move
+        for (w, h) in sizes() {
+            let f = fit(w, h);
+            let k = scaler(f.z);
+            let l = slay(&k, f);
+            let tall = if f.wide { STATS_H } else { TALL_H };
+            assert!(k(tall) <= h + 1, "{w}x{h}: content {} tall", k(tall));
+            assert!(l.close.right <= w && l.close.left >= 0, "{w}x{h}: close button outside");
+            assert!(l.ranges[2].right <= k(l.left.0 + l.left.1) + 1, "{w}x{h}: range buttons outside the column");
+            assert!(k(l.right.0 + l.right.1) <= w, "{w}x{h}: right column outside");
+            let ((cx, cy, cw, ch), _) = token_card(&k, &l);
+            assert!(cx + cw <= w && cy + ch <= h + 1, "{w}x{h}: token card outside");
+        }
+    }
+
+    #[test]
+    fn two_columns_at_first_and_a_narrow_window_turns_to_one() {
+        assert!(fit(STATS_W, STATS_H).wide);
+        assert!(!fit(TALL_W, TALL_H).wide);
+        assert!(!fit(500, 1000).wide);
+        assert!(fit(1600, 700).wide);
+        // at its usual size the two columns sit exactly where they always have
+        let f = fit(STATS_W, STATS_H);
+        let l = slay(&scaler(f.z), f);
+        assert_eq!((l.left, l.right, l.down), ((14, 452), (480, 452), 0));
+        // stretching it wider keeps the text the same size and gives the columns the room
+        let (a, b) = (fit(STATS_W, STATS_H), fit(STATS_W + 300, STATS_H));
+        assert_eq!(a.z, b.z);
+        assert!(b.lw > a.lw);
+    }
+
+    #[test]
+    fn edges_and_corners_resize_and_the_middle_does_not() {
+        assert_eq!(edge_at(2, 2, 400, 300, 6), 13);
+        assert_eq!(edge_at(398, 298, 400, 300, 6), 17);
+        assert_eq!(edge_at(398, 150, 400, 300, 6), 11);
+        assert_eq!(edge_at(200, 298, 400, 300, 6), 15);
+        assert_eq!(edge_at(200, 150, 400, 300, 6), 0);
+    }
+
+    #[test]
+    fn it_opens_no_bigger_than_the_screen_and_keeps_its_shape() {
+        assert_eq!(open_size(STATS_W, STATS_H, 1.0, 1920, 1040), (STATS_W, STATS_H));
+        let (w, h) = open_size(STATS_W, STATS_H, 2.0, 1280, 700);
+        assert!(w <= 1280 && h <= 700);
+        assert!(((w as f32 / h as f32) - STATS_W as f32 / STATS_H as f32).abs() < 0.02);
     }
 }
