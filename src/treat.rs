@@ -88,8 +88,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             let (food, p) = *SHOWN.lock().unwrap();
             let mut ps: PAINTSTRUCT = zeroed();
             let dc = BeginPaint(hwnd, &mut ps);
-            let mut r: RECT = zeroed();
-            GetClientRect(hwnd, &mut r);
+            // a popup without a frame: its window is all client (and the port has GetWindowRect)
+            let mut wr: RECT = zeroed();
+            GetWindowRect(hwnd, &mut wr);
+            let r = RECT { left: 0, top: 0, right: wr.right - wr.left, bottom: wr.bottom - wr.top };
             fill(dc, 0, 0, r.right, r.bottom, KEY);
             if let Some(f) = FOODS.get(food) {
                 // standing on the bottom edge, in the middle

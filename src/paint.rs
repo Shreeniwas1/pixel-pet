@@ -723,10 +723,11 @@ mod ring_tests {
 }
 
 unsafe fn side_bubble(dc: HDC, label: &str, accent: u32, (done, total): (u64, u64), flipx: bool, (cx, cw, cy): (i32, i32, i32), u: &dyn Fn(i32) -> i32) -> RECT {
-    let mut sz = SIZE { cx: 0, cy: 0 };
-    let wl: Vec<u16> = label.encode_utf16().collect();
-    GetTextExtentPoint32W(dc, wl.as_ptr(), wl.len() as i32, &mut sz);
-    let (pw, ph, b, tail) = (sz.cx + u(16), u(22), u(1).max(1), u(6));
+    // measured the way the Linux and macOS port can too
+    let wl: Vec<u16> = label.encode_utf16().chain([0]).collect();
+    let mut m = RECT { left: 0, top: 0, right: 10_000, bottom: 100 };
+    DrawTextW(dc, wl.as_ptr(), -1, &mut m, DT_SINGLELINE | DT_CALCRECT);
+    let (pw, ph, b, tail) = (m.right - m.left + u(16), u(22), u(1).max(1), u(6));
     let x = if flipx { cx + cw + tail } else { cx - tail - pw };
     let y = cy + u(2);
     fill(dc, x, y, pw, ph, theme().panel_edge);
