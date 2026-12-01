@@ -762,13 +762,14 @@ mod tests {
         let tricks = (0..16usize).flat_map(|p| PETS[p].tricks.iter().flat_map(move |&c| (0..4).map(move |i| (p, c, c.secs().unwrap() * (0.2 + 0.2 * i as f32))))).collect();
         sheet("tricks", tricks, 12);
         let hats = (1..wardrobe::HATS.len()).flat_map(|h| [0usize, 3, 4, 8].map(|p| (p, h)));
-        let mut px = vec![0x5c606eu32; 12 * 100 * 4 * 110];
+        let hw = wardrobe::HATS.len() as i32 * 100;
+        let mut px = vec![0x5c606eu32; hw as usize * 4 * 110];
         for (n, (p, hat)) in hats.enumerate() {
             let r = Rig { hat, ..Rig::REST };
             let feet = (((n / 4) * 100 + 50) as f32, ((n % 4) * 110 + 100) as f32);
-            blit(&mut Surface { px: &mut px, w: 1200, h: 440 }, &compose(&PETS[p], &r), &PETS[p], &r, feet, 3.0, 1);
+            blit(&mut Surface { px: &mut px, w: hw, h: 440 }, &compose(&PETS[p], &r), &PETS[p], &r, feet, 3.0, 1);
         }
-        save("hats", &px, 1200, 440);
+        save("hats", &px, hw, 440);
         // what the seasons put on: a scarf, and the hats of the night and the special days
         let worn = [(false, wardrobe::NIGHTCAP), (false, wardrobe::WITCH), (false, wardrobe::PARTY), (true, 0), (true, 0)];
         let mut px = vec![0x5c606eu32; 1600 * 5 * 110];

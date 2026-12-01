@@ -16,15 +16,18 @@ pub(crate) fn needed(level: u32) -> u32 {
 
 pub(crate) fn level(xp: u32) -> u32 {
     let mut l = 1;
-    while l < 99 && xp >= needed(l + 1) {
+    while l < crate::levels::MAX && xp >= needed(l + 1) {
         l += 1;
     }
     l
 }
 
-/// How far along the current level, 0..1.
+/// How far along the current level, 0..1 (full at the top level).
 pub(crate) fn progress(xp: u32) -> f32 {
     let l = level(xp);
+    if l >= crate::levels::MAX {
+        return 1.0;
+    }
     let (a, b) = (needed(l), needed(l + 1));
     ((xp.saturating_sub(a)) as f32 / (b - a).max(1) as f32).min(1.0)
 }
@@ -40,7 +43,7 @@ const fn hat(name: &'static str, level: u32, sink: i32, grid: &'static [&'static
     Hat { name, level, sink, grid }
 }
 
-pub(crate) static HATS: [Hat; 12] = [
+pub(crate) static HATS: [Hat; 22] = [
     hat("NONE", 1, 0, &[]),
     hat("BOW", 1, 1, &[b"KK..KK", b"KpKKpK", b"KppppK", b"KpKKpK", b"KK..KK"]),
     hat("CAP", 2, 1, &[b"..KKKKK...", b".KRRRRRK..", b"KRRRRRRRKK", b"KKKKKKKKKK"]),
@@ -53,6 +56,17 @@ pub(crate) static HATS: [Hat; 12] = [
     hat("VIKING", 12, 2, &[b"KK......KK", b"KWK....KWK", b"KWWKKKKWWK", b".KKVVVVKK.", b".KVVVVVVK.", b"KKKKKKKKKK"]),
     hat("CROWN", 15, 1, &[b"K..KK..K", b"KKKYYKKK", b"KYYRRYYK", b"KYbYYbYK", b"KKKKKKKK"]),
     hat("HALO", 20, -2, &[b"..KKKKKK..", b".KYYYYYYK.", b"KYKKKKKKYK", b".KYYYYYYK.", b"..KKKKKK.."]),
+    // the road to 100
+    hat("PIRATE", 23, 1, &[b"...KKKKKK...", b"..KxxxxxxK..", b".KxxxiixxxK.", b"KxxxxiixxxxK", b"KAAAAAAAAAAK", b".KKKKKKKKKK."]),
+    hat("CHEF", 30, 1, &[b".KKK..KKK.", b"KiiiKKiiiK", b"KiiiiiiiiK", b".KiiiiiiK.", b".KiiiiiiK.", b".KGGGGGGK.", b".KKKKKKKK."]),
+    hat("GRAD", 36, 1, &[b"....KKKK....", b"..KKxxxxKK..", b"KKxxxxxxxxKK", b"..KKxxxxKKA.", b"...KxxxxK.A.", b"...KKKKKK.Y."]),
+    hat("KNIGHT", 43, 2, &[b"....KRRK..", b"...KRRK...", b"..KKKKKK..", b".KVVVVVVK.", b"KVVVVVVVVK", b"KVKKKKKKVK", b"KVVVVVVVVK", b"KKKKKKKKKK"]),
+    hat("ANTENNA", 50, 1, &[b"KqK..KqK", b".K....K.", b"..K..K..", b"KKKKKKKK", b"KmnmmnmK", b"KKKKKKKK"]),
+    hat("DRAGON", 60, 1, &[b"K..........K", b"KK........KK", b"KWK......KWK", b".KWK....KWK.", b"..KWKKKKWK..", b"..KKKKKKKK.."]),
+    hat("JESTER", 68, 1, &[b"YK........KY", b"KRK......KbK", b".KRRK..KbbK.", b"..KRRKKbbK..", b"..KRRRbbbK..", b".KYKYKYKYKK.", b".KKKKKKKKKK."]),
+    hat("STARRY", 75, 1, &[b"....K....", b"...KYK...", b"KKKKYKKKK", b".KYYYYYK.", b"..KYYYK..", b".KYKKKYK.", b"KKKKKKKKK", b"KvvvvvvvK", b"KKKKKKKKK"]),
+    hat("PHOENIX", 85, 1, &[b"..Y..Y..Y..", b".YO.YOY.OY.", b".ORYOROYRO.", b"KRRORRRORRK", b"KRRRRRRRRRK", b".KAAAAAAAK.", b".KKKKKKKKK."]),
+    hat("LEGEND", 100, 1, &[b"K....KK....K", b"KK..KiiK..KK", b"KAK.KAAK.KAK", b"KAAKAAAAKAAK", b"KAiAAAAAAiAK", b"KARAAbbAAgAK", b"KKKKKKKKKKKK"]),
 ];
 
 /// Hats for days and nights, not chosen in the wardrobe: `EXTRA[i]` is hat `FIRST_EXTRA + i`.
@@ -79,12 +93,6 @@ pub(crate) fn worn(hat: usize, xp: u32) -> usize {
     }
 }
 
-/// Hats that came with going from one amount of experience to another.
-pub(crate) fn unlocked(before: u32, after: u32) -> Option<&'static str> {
-    let (a, b) = (level(before), level(after));
-    HATS.iter().skip(1).find(|h| h.level > a && h.level <= b).map(|h| h.name)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,7 +105,9 @@ mod tests {
             assert_eq!(level(needed(l)), l);
             assert!(needed(l + 2) - needed(l + 1) > needed(l + 1) - needed(l) || l == 1);
         }
-        assert_eq!(level(u32::MAX), 99);
+        assert_eq!(level(u32::MAX), 100);
+        assert_eq!(level(needed(100)), 100);
+        assert_eq!(progress(u32::MAX), 1.0);
     }
 
     #[test]
@@ -140,7 +150,7 @@ mod tests {
         assert_eq!(worn(10, 0), 0);
         assert_eq!(worn(10, needed(15)), 10);
         assert_eq!(worn(99, u32::MAX), 0);
-        assert_eq!(unlocked(needed(3) - 1, needed(3)), Some("PARTY"));
-        assert_eq!(unlocked(needed(6), needed(6) + 1), None);
+        assert_eq!(crate::levels::brings(3), vec!["the party hat".to_string()]);
+        assert_eq!(crate::levels::brings(23), vec!["the pirate hat".to_string()]);
     }
 }

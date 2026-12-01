@@ -50,6 +50,8 @@ pub(crate) static NOW: Mutex<Option<Now>> = Mutex::new(None);
 pub(crate) static VIDEO: AtomicBool = AtomicBool::new(false);
 /// Somebody wants to know.
 pub(crate) static WANTED: AtomicBool = AtomicBool::new(false);
+/// Nobody has touched anything for a while: is a video keeping them here? (only VIDEO is wanted)
+pub(crate) static WATCH: AtomicBool = AtomicBool::new(false);
 
 pub(crate) const TOGGLE: u32 = 1;
 pub(crate) const NEXT: u32 = 2;
@@ -186,7 +188,7 @@ pub(crate) fn spawn() {
             crate::port::player(c);
         }
         let dance = crate::music::WANTED.load(Relaxed);
-        let seen = if WANTED.load(Relaxed) || dance { crate::port::playing() } else { None };
+        let seen = if WANTED.load(Relaxed) || dance || WATCH.load(Relaxed) { crate::port::playing() } else { None };
         let (now, video) = seen.map_or((None, false), |(title, artist, playing, v)| (Some(Now { title, artist, playing }), v));
         let on = now.as_ref().is_some_and(|n| n.playing);
         VIDEO.store(video && on, Relaxed);
@@ -206,7 +208,7 @@ pub(crate) fn spawn() {
         (rt.init)(1); // multithreaded
         let mut m: Option<Obj> = None;
         loop {
-            if !WANTED.load(Relaxed) {
+            if !WANTED.load(Relaxed) && !WATCH.load(Relaxed) {
                 *NOW.lock().unwrap() = None;
                 VIDEO.store(false, Relaxed);
                 std::thread::sleep(Duration::from_millis(800));

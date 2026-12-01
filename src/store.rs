@@ -110,6 +110,7 @@ pub(crate) fn load_cfg(s: &mut State) {
             }
             "xp" => s.xp = v.parse().unwrap_or(0),
             "hat" => s.hat = v.parse::<usize>().unwrap_or(0).min(wardrobe::HATS.len() - 1),
+            "trail" => s.trail = v.parse::<usize>().unwrap_or(0).min(crate::levels::TRAILS.len()),
             "sound" => s.sound_on = v == "1",
             "talk" => s.talk_on = v != "0",
             "hidefor" => s.hide_for = v.split('|').filter(|e| !e.is_empty()).map(str::to_string).collect(),
@@ -241,6 +242,7 @@ pub(crate) fn save_cfg(s: &State) {
             }
         );
         t.push_str(&format!("factsoff={}\n", topics_off_text(s.fact_off)));
+        t.push_str(&format!("trail={}\n", s.trail));
         t.push_str(&format!(
             "hush={}\nhushed={}\nblock={}\nblocksites={}\nblockown={}\nblockapps={}\nblockpass={}\n",
             s.hush_on as u8, s.hushed as u8, s.block_on as u8, s.block_sites, s.block_own.join("|"), s.block_apps as u8, s.block_pass as u8

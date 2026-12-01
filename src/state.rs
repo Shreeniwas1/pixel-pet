@@ -36,6 +36,7 @@ pub(crate) struct State {
     pub intro: u8,        // first-run tour step (intro::DONE when finished)
     pub intro_wait: u32,  // ticks before the next step
     pub stats_range: usize, // stats window chart: 0 = 7 days, 1 = 14, 2 = 30
+    pub stats_page: u8,     // stats window: 0 = overview, 1 = history
     pub coach: Coach,
     pub watch: Watch,
     pub nudge: nudge::Nudge,
@@ -115,6 +116,8 @@ pub(crate) struct State {
     pub hot: u32,            // half-seconds of heavy load
     pub xp: u32,             // experience (wardrobe.rs)
     pub hat: usize,          // index into wardrobe::HATS
+    pub trail: usize,        // what follows it about: levels::TRAILS from 1, 0 = nothing
+    pub wardrobe_tab: u8,    // the wardrobe shows 0 = hats, 1 = trails
     pub hide_for: Vec<String>, // programs to hide from
     pub last_app: String,    // program in front (not us)
     pub last_path: String,   // where it lives
@@ -215,6 +218,8 @@ pub(crate) enum MAct {
     AddLink,
     Wardrobe,
     Wear(usize),
+    WearTrail(usize),
+    WardrobeTab(u8),
     Calc,
     Notes,
     Code,
@@ -399,6 +404,7 @@ pub(crate) static ST: Mutex<State> = Mutex::new(State {
     intro: 0,
     intro_wait: 6,
     stats_range: 0,
+    stats_page: 0,
     coach: Coach::new(),
     watch: Watch::new(),
     nudge: nudge::Nudge::new(),
@@ -478,6 +484,8 @@ pub(crate) static ST: Mutex<State> = Mutex::new(State {
     hot: 0,
     xp: 0,
     hat: 0,
+    trail: 0,
+    wardrobe_tab: 0,
     hide_for: Vec::new(),
     last_app: String::new(),
     last_path: String::new(),
