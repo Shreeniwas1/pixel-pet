@@ -1,48 +1,121 @@
+<div align="center">
+
+<img src="assets/pixel-pet.png" width="96" alt="Pixel Pet icon">
+
 # Pixel Pet
 
-A tiny pixel pet that lives on your Windows desktop and keeps you on task.
-Free and open source. One 1.8 MB exe, no installer, no account, no telemetry.
+**A tiny pixel pet that lives on your desktop and keeps you on task.**
 
-![Pixel Pet on a desktop beside its task list](media/desktop-tasks.png)
+[![Latest release](https://img.shields.io/github/v/release/Shreeniwas1/pixel-pet?label=release&color=8fd18c)](https://github.com/Shreeniwas1/pixel-pet/releases/latest)
+[![Build](https://img.shields.io/github/actions/workflow/status/Shreeniwas1/pixel-pet/build.yml?branch=main&label=build)](https://github.com/Shreeniwas1/pixel-pet/actions/workflows/build.yml)
+[![Downloads](https://img.shields.io/github/downloads/Shreeniwas1/pixel-pet/total?color=f5a3c7)](https://github.com/Shreeniwas1/pixel-pet/releases)
+[![Platforms](https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20macOS-555?logo=windows&logoColor=white)](#install)
+[![Made with Rust](https://img.shields.io/badge/made%20with-Rust-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Code: GPL-3.0](https://img.shields.io/badge/code-GPL--3.0-blue)](LICENSE)
+[![Art: CC BY 4.0](https://img.shields.io/badge/art-CC%20BY%204.0-lightgrey)](LICENSE-ART.md)
 
-**[Download for Windows](https://github.com/Shreeniwas1/pixel-pet/releases/latest)** · [Website](https://pixel-pet.pages.dev) · [Demo video](media/pixel-pet-demo.mp4)
+**[Download](https://github.com/Shreeniwas1/pixel-pet/releases/latest)** ·
+[Website](https://pixel-pet.pages.dev) ·
+[Demo video](media/pixel-pet-demo.mp4) ·
+[Make your own characters](docs/PACKS.md)
+
+Free and open source. One small program, no installer, no account, no telemetry.
+
+<img src="media/desktop-tasks.png" alt="Pixel Pet on a desktop beside its task list" width="820">
+
+</div>
+
+## New in 1.0.4
+
+- **Feed it from your mouse.** Press `Ctrl+Alt+E` and the food falls from the pointer. The pet runs over and
+  eats it, and jumps down from a window to get to it.
+- **Smoother moves.** Every character blends from one move into the next instead of jumping, turns round with
+  a little squash, bounces as it walks, and shifts its weight and blinks at its own pace while it stands.
+- **Block distractions.** In a focus round, sites you choose (Instagram, YouTube, Reddit, X and ten more, or any
+  you add) are covered until the round is over, with a button to close the tab and one five-minute pass. Work in
+  the same browser, like a course or LeetCode, stays open.
+- **Silence notifications** while a round runs (Windows), and turn them back on afterwards.
+- **A word at the end of each round**: how long it was, which programs had your time, and how often the pet had
+  to nudge or block.
+- **A focus ring in minimal mode**, a ring of dots around the small pet's feet that fills up as the round goes on.
+- **Calm focus.** During a round the pet sits down with a book and looks up now and then, a small bubble keeps
+  the time, and a second pet reads along.
+- **Breathe.** One, three or five minutes of guided breathing with the pet, counted in Stats, which now has two
+  columns instead of one tall stack.
+- **Moves of your own.** The character maker has a MOVE tab: put up to six poses in a row, choose a speed, and
+  your character does it as one of its tricks.
+- **Export a character** from the maker as a `.petpack` file to give to a friend.
+
+<table>
+<tr>
+<td width="50%"><img src="media/focus-block.png" alt="A distracting site covered during a focus round"></td>
+<td width="50%"><img src="media/maker-move.png" alt="The MOVE tab of the character maker"></td>
+</tr>
+<tr>
+<td align="center"><sub>A blocked site in a focus round</sub></td>
+<td align="center"><sub>Making a move in the character maker</sub></td>
+</tr>
+</table>
 
 ## What it does
 
-- **Smart tasks.** Type like you talk: `call mom tomorrow 5pm`, `stretch in 45m`, `standup weekdays 9:30`, `team sync every monday 10am`.
-- **Focus timer.** Pomodoro presets, a daily goal, streaks and a weekly recap. While a round runs the pet sits down with a book and looks up now and then to see that you are at it, and a small bubble beside it says how many minutes are left; hover it for the full timer and your tasks (Settings, Timer, breaks, quiet: Calm focus). The stats show your best time of day to focus and how many rounds you saw through.
-- **Distraction nudge.** Drift off to YouTube, Reddit, X or an app you name during a focus round and, after twenty seconds, the pet reminds you how much of the round is left.
-- **Do not disturb.** For half an hour, an hour, two, or until the morning, and by itself in focus rounds and meetings: the pet keeps its own words for later, and your tasks and meetings still come.
-- **Screen time.** Which programs you had in front today and for how long, with the average per day, in the Stats window. Time away from the keyboard does not count.
-- **Network speed.** Live download and upload speed in a bubble beside the pet, plus CPU and memory if you like.
-- **Calendar reminders.** Add a calendar file, or the private link of Google Calendar or Outlook, and it tells you before things start.
-- **Breathe.** In the hub, Tools, Breathe: one, three or five minutes of guided breathing. The pet sits with its eyes closed and swells and settles with you while a small bubble says breathe in, hold, breathe out (4, 4 and 6 seconds). The minutes show in Stats.
-- **Breaks.** Water, eyes, standing up and posture, each with its own time, and a counted-down rest for the eyes. Never in a focus round.
-- **Build watcher.** Cheers when GitHub Actions pass and reels when they fail. Your own scripts can tell it too: `pixel-pet --tell pass my tests`.
-- **Downloads and copies.** Cheers when a big download lands in your Downloads folder, and on Windows when a copy of files is done.
-- **AI token counter.** Today's and the last 7 days' tokens from Claude Code, Codex and OpenCode, read from the logs already on your PC.
-- **A live pet.** It walks around on its own legs (or wheels), does random tricks, gets hungry, and dozes off when nobody touches it.
-- **Hands on.** Stroke it, click to hit it (it goes dizzy, then flies), pull it until it stretches, pick it up and throw it.
+### Stay on task
+
+- **Smart tasks.** Type like you talk: `call mom tomorrow 5pm`, `stretch in 45m`, `standup weekdays 9:30`,
+  `team sync every monday 10am`. Tasks can have subtasks.
+- **Focus timer.** Pomodoro presets, a daily goal, streaks and a weekly recap. In a round the pet sits down with a
+  book and looks up now and then to check you are still at it, and a small bubble says how many minutes are left.
+  The stats show your best time of day to focus.
+- **Nudges and blocking.** Drift off to a distracting site or app and after twenty seconds the pet tells you how
+  much of the round is left, or covers it if you asked it to block (Settings > Timer, breaks, quiet > Block
+  distractions).
+- **Do not disturb.** For half an hour, an hour, two, or until the morning, and by itself in focus rounds and
+  meetings. The pet keeps its own chatter for later; your tasks and meetings still come.
+- **Calendar reminders.** Add a calendar file, or the private link of Google Calendar or Outlook, and it tells you
+  before things start.
+- **Screen time.** Which programs you had in front today and for how long, with the average per day. Time away
+  from the keyboard does not count.
+- **Build watcher.** Cheers when GitHub Actions pass and reels when they fail. Your own scripts can tell it too:
+  `pixel-pet --tell pass my tests`.
+- **Coding buddy.** Types along when you do, thinks while Claude Code works, and tells you when it is done or asks
+  something. It never sees what you type.
+- **AI token counter.** Today's and the last 7 days' tokens from Claude Code, Codex and OpenCode, read from the logs
+  already on your PC.
+
+### Look after yourself
+
+- **Breaks.** Water, eyes, standing up and posture, each on its own timer, never in a focus round.
+- **Breathe.** One, three or five minutes of guided breathing: the pet closes its eyes and swells and settles with
+  you (in 4, hold 4, out 6).
+- **Knows your PC.** Sweats under load, droops when the battery is low, perks up when plugged in, and tells you when
+  a drive is nearly full. Network speed, CPU and memory can sit in a bubble beside it.
+
+### A pet that is alive
+
+- **Hands on.** Stroke it, click to hit it (it goes dizzy), pull it until it stretches, pick it up and throw it.
 - **Feed it.** Pizza and coffee for people, fish for the cat, fuel and nitro for the car. Coffee and nitro make it run.
-- **Quick tools.** A calculator, five pages of notes saved as you type, clipboard history (in memory only, off until you switch it on), VS Code, and a quick launch list of your own apps, folders and links (drop them on the pet).
-- **Coding buddy.** Types along when you do, thinks while Claude Code works, and tells you when it is done or asks something. It never sees what you type.
 - **Plays with you.** Throw the ball and it fetches. Give it a friend and they visit, dance and chase each other.
-- **Levels and hats.** Looking after it earns experience; levels unlock hats.
-- **Day and night, and the seasons.** It yawns in the evening and sleeps in a nightcap at night. Snow, leaves, petals or fireflies drift past now and then, and it wears a scarf in winter. A party hat on your birthday, its own birthday and New Year, a witch hat on Halloween. The south of the world gets its own seasons.
-- **A garden and a room.** Three pots: water them once a day and a seed flowers on the fourth. Picked flowers go on the shelf in the pet's room, whose window shows the time of day and the season; a rug, a lamp, books and a picture come with the levels.
-- **Knows your PC.** Sweats under load, droops when the battery is low, perks up when plugged in, and tells you when a drive is nearly full.
-- **Walks on your windows** if you let it: climbs up, rides along, and falls when you close one.
-- **Dances to your music.** On Windows it reads the loudness meters (never the sound itself) and moves on the beat; on Linux and macOS it knows that a player plays. The hub shows what is playing, with play, pause and skip.
-- **Walks to your other monitors.** Side by side or stacked, landscape or portrait: it walks across, climbs stairs or a ladder, jumps off the edge or floats down under an umbrella. Heroes need none of that: they fly, leap, swing, reel themselves up or step through a portal.
-- **Shows what you choose.** Right-click, **Show**, and tick what you want to see; untick everything for just the pet.
-- **Gets out of the way.** Hides for fullscreen apps, games, film players, streaming sites and any program you add, never steals focus. Always-on-top and click-through are up to you.
-- **Minimal mode.** A half-size pet that keeps quiet and only speaks up for your reminders and focus timer; hover for the numbers.
-- **Tray icon.** Hover for network, CPU and memory; click to hide or show the pet, right-click for the hub.
-- **Forty pets and five themes.** Cat, Dog, Mochi, Agent, Super Car, Robot, Penguin, Dino, Ghost, Ninja, Astronaut, Bunny, Frog, UFO, Coder, Truck; Night, Ocean, Forest, Candy, Mono.
-- **Heroes and villains of our own.** Twenty-four of them, each with powers: Lampmoth, Puddlejack, Clockowl, Kettlewick, Spindle the silkworm, Gloomcap, Baron Crumb, Lady Bramble and more. Anybody with powers saves themselves from a fall.
-- **Character maker.** Draw a pet, choose its power, tricks and voice, and have it. It is kept as a pack you can give away.
-- **Character packs.** Get more from the gallery, or import a `.petpack` file and its characters, with their own moves and lines, are in the picker. It is a text file you can write yourself: [how to](docs/PACKS.md).
-- **As lively as you like.** Walking, random tricks, gravity, sounds, what a left click does and when it falls asleep are all options.
+- **Gets about.** Walks on your windows if you let it, and to your other monitors: across, up stairs or a ladder,
+  or down under an umbrella. Heroes fly, leap, swing or step through a portal instead.
+- **Dances to your music.** On Windows it reads the loudness meters (never the sound itself) and moves on the beat.
+  The hub shows what is playing, with play, pause and skip.
+- **Day, night and the seasons.** It yawns in the evening and sleeps in a nightcap. Snow, leaves, petals or fireflies
+  drift past, it wears a scarf in winter, and a party hat on birthdays and New Year.
+- **A garden and a room.** Water three pots once a day and a seed flowers on the fourth. Flowers go on the shelf in
+  the pet's room, which fills up as it levels.
+- **Levels and hats.** Looking after it earns experience, and levels unlock hats.
+
+### Make it yours
+
+- **Forty characters.** Sixteen pets (Cat, Dog, Mochi, Agent, Super Car, Robot, Penguin, Dino, Ghost, Ninja,
+  Astronaut, Bunny, Frog, UFO, Coder, Truck) and twenty-four heroes and villains of our own, each with powers.
+- **Character maker.** Draw a pet, choose its power, tricks, voice and a move of its own, then keep it or export it.
+- **Character packs.** Get more from the gallery or import a `.petpack` file. A pack is a text file you can
+  write yourself: [how to](docs/PACKS.md).
+- **Quick tools.** A calculator, five pages of notes, clipboard history (off until you switch it on), VS Code, and a
+  quick launch list of your own apps, folders and links (drop them on the pet).
+- **Five themes**, minimal mode (a half-size, quiet pet), a tray icon, and options for walking, tricks, gravity,
+  sounds, what a click does and when it sleeps. It hides for fullscreen apps and games and never steals focus.
 
 ![The heroes and villains](media/heroes.png)
 
@@ -52,47 +125,45 @@ Free and open source. One 1.8 MB exe, no installer, no account, no telemetry.
 
 ![The sixteen pets](media/cast.png)
 
+<details>
+<summary>The hub in all five themes</summary>
+
 ![The hub in all five themes](media/themes.png)
 
-## Footprint
-
-Measured on Windows 11 (Core i9-13900H), pet idle with the info bubble on, sampled for a minute:
-
-| | |
-|---|---|
-| Download | 1.8 MB, a single exe |
-| Memory | about 17.6 MB working set (4 MB private) |
-| CPU | about 0.02% |
-
-Those numbers are from before the pets could move. On another PC an animated pet takes about 0.6% of one CPU core
-standing and 2% walking and playing; a friend doubles that. Heroes showing off their powers take about 2.6%. The exe is 2.9 MB.
-
-![Terminal sampling pixel-pet.exe for a minute](media/resource-usage.png)
+</details>
 
 ## Install
 
-1. Download the zip from [Releases](https://github.com/Shreeniwas1/pixel-pet/releases/latest) and unzip it anywhere.
+### Windows
+
+1. Download the Windows zip from [Releases](https://github.com/Shreeniwas1/pixel-pet/releases/latest) and unzip it
+   anywhere.
 2. Run `pixel-pet.exe`. The pet appears in the bottom-right corner and introduces itself.
 
-The app is not code-signed yet, so Windows SmartScreen may warn on first run: choose **More info**, then **Run anyway**.
-
-To uninstall, close the pet, delete the exe and the files starting with `pixel-pet` in `%APPDATA%`.
+The app is not code-signed yet, so SmartScreen may warn on first run: choose **More info**, then **Run anyway**.
+To uninstall, close the pet and delete the exe and the files starting with `pixel-pet` in `%APPDATA%`.
 
 ### Linux
 
-Unpack the `.tar.gz` and run `./pixel-pet`, or `./install.sh` to put it into your applications menu. It is one
-file that runs on any distribution. It needs an X server; Wayland desktops run it through XWayland, where it
-only sees windows that run there too.
+Unpack the `.tar.gz` and run `./pixel-pet`, or `./install.sh` to add it to your applications menu. It is one file
+that runs on any distribution. It needs an X server; Wayland desktops run it through XWayland, where it only sees
+windows that run there too.
 
 ### macOS
 
-Unzip and move **Pixel Pet** to Applications. It lives in the menu bar and has no Dock icon. Where the shortcuts
-below say Alt, a Mac has **Option**. A copy that is not signed with a Developer ID has to be allowed once, under
-**System Settings > Privacy & Security > Open Anyway**.
+Unzip and move **Pixel Pet** to Applications. It lives in the menu bar and has no Dock icon. The copy is not signed
+with a Developer ID yet, so allow it once under **System Settings > Privacy & Security > Open Anyway**. Where the
+shortcuts say Alt, a Mac has **Option**.
 
-On macOS what is playing comes from Music and Spotify, and macOS asks once before the pet may pause them. On Linux it
-comes from any player that speaks MPRIS, and the tray icon needs a tray that speaks StatusNotifierItem (KDE does,
-GNOME with an extension). Not on Linux and macOS yet: OpenCode's tokens.
+<details>
+<summary>What works differently on Linux and macOS</summary>
+
+- What is playing comes from Music and Spotify on macOS (it asks once before the pet may pause them), and from any
+  MPRIS player on Linux.
+- The Linux tray icon needs a tray that speaks StatusNotifierItem (KDE does, GNOME with an extension).
+- Windows only for now: blocking distractions, silencing notifications, and OpenCode's tokens.
+
+</details>
 
 ## Hotkeys
 
@@ -101,27 +172,31 @@ All of them can be changed under **Settings > Keys and startup > Shortcut keys**
 | Keys | Action |
 |---|---|
 | `Ctrl+Alt+T` | add a task |
-| `Ctrl+Alt+F` | toggle focus mode |
-| `Ctrl+Alt+S` | open the stats window |
-| `Ctrl+Alt+M` | toggle minimal mode |
+| `Ctrl+Alt+F` | focus mode |
+| `Ctrl+Alt+S` | stats window |
+| `Ctrl+Alt+M` | minimal mode |
 | `Ctrl+Alt+H` | hide or show the pet |
-| `Ctrl+Alt+P` | open the pet hub (or right-click the pet) |
-| `Ctrl+Alt+E` | feed the pet its favourite |
+| `Ctrl+Alt+P` | pet hub (or right-click the pet) |
+| `Ctrl+Alt+E` | drop food from the mouse pointer |
 | `Ctrl+Alt+K` | calculator |
 | `Ctrl+Alt+N` | notes |
-| `Ctrl+Alt+D` | open VS Code |
+| `Ctrl+Alt+D` | VS Code |
 | `Ctrl+Alt+V` | clipboard history |
-| `Ctrl+Alt+Q` | close the pet; with **Settings > Keys and startup > Ctrl+Alt+Q opens me too**, also start it |
+| `Ctrl+Alt+Q` | close the pet (or start it, if you turn that on) |
 
 ## Privacy
 
-Everything stays on your PC. There is no account and no telemetry. The speed bubble only reads your system's own
-traffic counters, the coding buddy reads Claude Code's log on your PC to see who spoke last, window titles are only
-compared with a list of film sites (and, in a focus round, of distracting ones), and links in your quick launch open in your own browser. The clipboard history is
-off until you switch it on, is only ever in memory, and leaves out what password managers mark as secret. For drives it only reads how much space is free. For downloads
-it only looks at the names and sizes in your Downloads folder, and for copies at the title of Windows' copy window.
-Screen time keeps only program names and minutes, never window titles, for thirty days; switching it off forgets it.
-Your birthday, if you give it, is kept with the other settings.
+Everything stays on your PC. There is no account and no telemetry.
+
+- The speed bubble reads your system's own traffic counters.
+- The coding buddy reads Claude Code's log on your PC to see who spoke last.
+- Window titles are only compared with lists: film sites, for hiding, and in a focus round the sites you chose to
+  be nudged about or blocked. Screen time keeps program names and minutes, never titles, for thirty days.
+- Silencing notifications only switches Windows' own "do not disturb" on and off. The pet turns it off only if it
+  was the one that turned it on.
+- The clipboard history is off until you switch it on, lives only in memory, and leaves out what password managers
+  mark as secret.
+- For drives it reads only free space; for downloads, only names and sizes in your Downloads folder.
 
 The app asks the internet for these things, and only these:
 
@@ -132,28 +207,49 @@ The app asks the internet for these things, and only these:
 | Build watcher | while you watch a repository | GitHub, with your token if you gave one |
 | Calendar links | every 15 minutes, if you added one | the address of that link |
 
-Nothing about you or your PC is sent along. Calendar links and the GitHub token are locked with your Windows account, or
-kept in the macOS keychain or the Linux keyring (in a file only you can read if there is none). Settings and data live in
-`%APPDATA%` (`~/.config/pixel-pet` on Linux, `~/Library/Application Support/Pixel Pet` on macOS).
+Calendar links and the GitHub token are locked with your Windows account, or kept in the macOS keychain or the
+Linux keyring. Settings live in `%APPDATA%` (`~/.config/pixel-pet` on Linux, `~/Library/Application Support/Pixel Pet`
+on macOS).
+
+## Footprint
+
+The Windows download is a zip of about 1 MB holding one exe of about 3 MB. An animated pet takes about 0.6% of
+one CPU core standing and 2% walking and playing; a friend doubles that, and heroes showing off their powers take
+about 2.6%.
+
+<details>
+<summary>How the first numbers were measured</summary>
+
+On Windows 11 (Core i9-13900H), with the pet idle and the info bubble on, sampled for a minute, before the pets
+could move: about 17.6 MB working set (4 MB private) and 0.02% CPU.
+
+![Terminal sampling pixel-pet.exe for a minute](media/resource-usage.png)
+
+</details>
 
 ## Build from source
 
-Needs [Rust](https://rustup.rs). On Linux and macOS `src/port/` answers the Windows calls the rest is written
-against; `scripts/package-linux.sh` and `scripts/package-macos.sh` make the packages.
+Needs [Rust](https://rustup.rs).
 
 ```
 cargo test
 cargo build --release
 ```
 
-`scripts\package.ps1` runs the tests, builds the release exe and zips it into `dist\`.
+`scripts\package.ps1` runs the tests, builds the release exe and zips it into `dist\`. On Linux and macOS,
+`src/port/` answers the Windows calls the rest is written against, and `scripts/package-linux.sh` and
+`scripts/package-macos.sh` make the packages.
 
-The code is plain Win32 and GDI with two dependencies (`windows-sys`, `ruzstd`). Start at `src/main.rs`;
-pets are small pixel grids in `src/cast.rs` (the heroes are a pack, `assets/heroes.petpack`, read by `src/pack.rs`; powers are in `src/powers.rs`), their movements are in `src/anim.rs`, their food in `src/food.rs` and
-their hats in `src/wardrobe.rs`, so a new pet, trick, snack or hat is a good first contribution. `PET_SHEET=folder cargo test contact_sheet -- --ignored` draws them all.
+The code is plain Win32 and GDI with two dependencies (`windows-sys`, `ruzstd`). Start at `src/main.rs`. Pets are
+small pixel grids in `src/cast.rs`, the heroes are a pack (`assets/heroes.petpack`, read by `src/pack.rs`), powers
+are in `src/powers.rs`, movements in `src/anim.rs`, food in `src/food.rs` and hats in `src/wardrobe.rs`, so a new
+pet, trick, snack or hat is a good first contribution. `PET_SHEET=folder cargo test contact_sheet -- --ignored`
+draws them all.
 
 ## Licence
 
 Code: [GPL-3.0-or-later](LICENSE). Pixel art: [CC BY 4.0](LICENSE-ART.md). Third-party notices: [NOTICE.md](NOTICE.md).
 
-Made by Shreeniwas ([@Shreeniwas1](https://github.com/Shreeniwas1)) and Veer Pratap Singh ([@VeerDev-hub](https://github.com/VeerDev-hub)), who hold the copyright together. Pixel Pet is free and open source, and stays that way.
+Made by Shreeniwas ([@Shreeniwas1](https://github.com/Shreeniwas1)) and Veer Pratap Singh
+([@VeerDev-hub](https://github.com/VeerDev-hub)), who hold the copyright together. Pixel Pet is free and open source,
+and stays that way.
