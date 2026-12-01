@@ -409,19 +409,22 @@ pub fn spawn() {
         let mut oc_msgs: HashMap<String, crate::opencode::Msg> = HashMap::new();
         let mut oc_since: i64 = 0;
         let mut round: u32 = 0;
-        let mut first = true;
+        let mut last: Option<Instant> = None;
         loop {
-            // first look soon after launch (so numbers appear quickly), then every 15 s
-            std::thread::sleep(Duration::from_secs(if first { 2 } else { 15 }));
-            first = false;
-            if !ST.lock().unwrap().tokens_on {
+            // the logs are read while the bubble shows the tokens, or while the Stats window is
+            // open: every 15 s, and at once when one of them asks for it
+            std::thread::sleep(Duration::from_secs(1));
+            let stats_open = unsafe { IsWindowVisible(hw(&STATS_WND)) != 0 };
+            if !(ST.lock().unwrap().tokens_on || stats_open) || last.is_some_and(|t| t.elapsed() < Duration::from_secs(15)) {
                 continue;
             }
+            last = Some(Instant::now());
             round = round.wrapping_add(1);
             let root = logs_root();
             let croots = codex_roots();
             let ocdbs = crate::opencode::databases();
             if root.is_none() && croots.is_empty() && ocdbs.is_empty() {
+                LOOKED.store(true, Relaxed);
                 continue;
             }
             let (local_min, _, _) = unsafe { local_now() };
@@ -480,9 +483,13 @@ pub fn spawn() {
             }
             let pending: Vec<Rec> = files.values().filter_map(|f| f.pending.clone()).collect();
             *TOK.lock().unwrap() = view_for(&tally, &pending, &codex, &oc_days, today);
+            LOOKED.store(true, Relaxed);
         }
     });
 }
+
+/// The logs have been looked at at least once (until then the Stats window says it is looking).
+pub(crate) static LOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(test)]
 mod tests {

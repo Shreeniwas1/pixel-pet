@@ -144,7 +144,6 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
         day: u32,
         totals: (u32, u32, u32, Option<(u32, u32)>),
         usage: [u64; 4],
-        ai_on: bool,
         cache: bool,
         hours: [u32; 24],
         best: Option<u32>,
@@ -159,7 +158,6 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
         let day = (local_now().0 / 1440) as u32;
         let w = s.stats.week(day);
         Snap {
-            ai_on: s.tokens_on,
             cache: s.cache_on,
             happy: s.mood.happy,
             energy: s.mood.energy,
@@ -435,15 +433,17 @@ pub(crate) unsafe fn stats_paint(hwnd: HWND) {
         SetTextColor(dc, theme().dim);
         let mut r = rc(x + k(10), y + k(5), cwid / 2, k(16));
         text_at(dc, &format!("AI TOKENS  {}", RANGES[sn.range].1), &mut r, DT_SINGLELINE | DT_VCENTER);
-        if !sn.ai_on || !tv.found {
+        if !tv.found {
             SelectObject(dc, f26);
             SetTextColor(dc, PINK);
             let mut r = rc(x + k(10), y + k(20), cwid / 2, k(30));
-            text_at(dc, if sn.ai_on { "-" } else { "OFF" }, &mut r, DT_SINGLELINE | DT_VCENTER);
+            text_at(dc, "-", &mut r, DT_SINGLELINE | DT_VCENTER);
             SelectObject(dc, f12);
             SetTextColor(dc, theme().hint);
             let mut r = rc(x + k(10), y + k(54), cwid - k(20), k(16));
-            text_at(dc, if sn.ai_on { "NO CLAUDE CODE, CODEX OR OPENCODE LOGS FOUND" } else { "TURN ON IN OPTIONS" }, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            // the Stats window shows the tokens whether or not the bubble does
+            let why = if crate::tokens::LOOKED.load(Relaxed) { "NO CLAUDE CODE, CODEX OR OPENCODE LOGS FOUND" } else { "LOOKING FOR CLAUDE CODE, CODEX AND OPENCODE LOGS..." };
+            text_at(dc, why, &mut r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         } else {
             let total = tv.sum(n);
             let days = tv.per_day(n, sn.cache);
@@ -585,11 +585,8 @@ const WM_MOUSELEAVE: u32 = 0x02A3; // not exported by the windows-sys features w
 
 /// How many token bars the card is currently drawing (0 when it shows none).
 fn bar_count() -> usize {
-    let (on, range) = {
-        let s = ST.lock().unwrap();
-        (s.tokens_on, s.stats_range)
-    };
-    if on && TOK.lock().unwrap().found { RANGES[range].0 as usize } else { 0 }
+    let range = ST.lock().unwrap().stats_range;
+    if TOK.lock().unwrap().found { RANGES[range].0 as usize } else { 0 }
 }
 
 /// Which edge or corner of a `w` x `h` window the point is on, as a Windows hit-test code

@@ -1021,7 +1021,7 @@ pub(crate) unsafe fn draw_hub(dc: HDC, art: &mut Surface, scale: f32, ox: i32, b
                     ("TELL ME A FACT", None, ">".to_string()),
                     ("REPLAY INTRO", None, ">".to_string()),
                     ("WANDER AROUND", Some(ms.flags[6]), String::new()),
-                    ("AI TOKENS", Some(ms.flags[7]), String::new()),
+                    ("AI TOKENS BUBBLE", Some(ms.flags[7]), String::new()),
                     ("COUNT CACHE READS", Some(ms.flags[8]), String::new()),
                     (if cfg!(windows) { "START WITH WINDOWS" } else { "START AT LOGIN" }, Some(ms.flags[9]), String::new()),
                     ("THEME", None, THEMES[ms.theme.min(THEMES.len() - 1)].name.to_uppercase()),
