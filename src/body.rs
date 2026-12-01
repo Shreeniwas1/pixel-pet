@@ -75,6 +75,7 @@ pub(crate) struct Meal {
     pub vy: f32,
     pub age: f32,
     pub landed: bool,
+    pub out: bool, // let go at the mouse pointer: it has a window of its own (treat.rs), wherever it is
 }
 
 pub(crate) struct Body {
@@ -136,6 +137,11 @@ pub(crate) struct Body {
     pub flurry: f32,   // seconds until something drifts past again
     pub falling: u32,  // how many more drift past this time
     pub fall_gap: f32, // seconds until the next one
+    pub from: Rig,     // how it looked when the last act ended, to melt from
+    pub last: Rig,     // how it looked last frame
+    pub blend: f32,    // seconds since the act changed
+    pub faced: i32,    // the way it faced last frame, to notice it turning round
+    pub turned: f32,   // seconds since it turned round
 }
 
 impl Body {
@@ -144,6 +150,11 @@ impl Body {
             mode: Mode::Rest,
             clip: None,
             shown: Clip::Stand,
+            from: Rig::REST,
+            last: Rig::REST,
+            blend: BLEND,
+            faced: 1,
+            turned: TURN,
             t: 0.0,
             facing: 1,
             feet: (0.0, 0.0),
@@ -579,16 +590,45 @@ pub(crate) fn hit(s: &mut State, from: f32, at: (f32, f32)) {
     }
 }
 
-/// Offer it food. It drops in beside the pet, which walks over and eats it.
-pub(crate) fn feed(s: &mut State, food: usize, at_feet: (f32, f32), floor: f32) {
+/// Offer it food. Let go at the mouse pointer (`pointer`), it falls from there to the floor the pet
+/// is on and the pet runs over; otherwise, or if the pet could not get there, it drops in beside
+/// the pet. Either way the pet walks over and eats it.
+pub(crate) fn feed(s: &mut State, food: usize, at_feet: (f32, f32), floor: f32, pointer: Option<(f32, f32)>) {
     touched(s);
+    let food = food.min(FOODS.len() - 1);
+    if let Some((p, floor)) = pointer.and_then(|p| landing(s, p).map(|f| (p, f))) {
+        s.body.stop();
+        s.body.meal = Some(Meal { food, x: p.0, y: p.1, floor, vy: 0.0, age: 0.0, landed: false, out: true });
+        return;
+    }
     let g = geo(s);
     let scale = pet_scale(s);
     // on the open side of the window, unless the pet has to stay where it is
     let grounded = (at_feet.1 - floor).abs() < 3.0;
     let away = if s.focus || !grounded { 0.0 } else if g.flip.0 { 105.0 } else { -105.0 };
     s.body.stop();
-    s.body.meal = Some(Meal { food: food.min(FOODS.len() - 1), x: at_feet.0 + away * scale, y: at_feet.1 - g.ch as f32 - 30.0 * scale, floor: at_feet.1, vy: 0.0, age: 0.0, landed: false });
+    s.body.meal = Some(Meal { food, x: at_feet.0 + away * scale, y: at_feet.1 - g.ch as f32 - 30.0 * scale, floor: at_feet.1, vy: 0.0, age: 0.0, landed: false, out: false });
+}
+
+/// Where food let go at `p` comes to rest, if the pet can get to it there: on the pet's own floor
+/// (or the window it stands on) below the pointer, or, for a pet up on a window, the floor below
+/// it, which the pet jumps down to.
+pub(crate) fn landing(s: &State, p: (f32, f32)) -> Option<f32> {
+    let b = &s.body;
+    if s.focus || !s.gravity || !matches!(b.mode, Mode::Rest | Mode::Walk) {
+        return None; // it has to stay where it is, or it is busy being carried, thrown, flown...
+    }
+    if let Some((_, w)) = b.perch {
+        if (p.0 as i32) > w.left && (p.0 as i32) < w.right && p.1 < b.feet.1 {
+            return Some(b.feet.1); // onto the window it stands on
+        }
+        let floor = world::floor_below(&b.screens, p.0, p.1, None)? as f32;
+        return (floor > b.feet.1 + 60.0).then_some(floor);
+    }
+    let i = world::standing_on(&b.screens, b.feet.0, b.feet.1)?;
+    let (l, r) = world::level_span(&b.screens, i);
+    let floor = world::level_floor(&b.screens, p.0, b.feet.1)? as f32;
+    (p.0 > l as f32 + 8.0 && p.0 < r as f32 - 8.0 && p.1 < floor - 4.0).then_some(floor)
 }
 
 /// The other pet wants to play. `x` is where it stands.
@@ -868,9 +908,19 @@ fn fetch(s: &mut State, hovered: bool, half: f32, px: f32) -> bool {
 
 // ---- the 30 Hz step ----
 
+/// Is it time to sit and read: a calm focus round, or the first pet reading through one?
+pub(crate) fn reading_round(s: &State) -> bool {
+    !breathing(s) && ((s.focus && s.focus_calm && s.pomo_running && s.pomo_phase == 0) || s.read_along)
+}
+
+/// Is it breathing with you (or is the first pet)?
+pub(crate) fn breathing(s: &State) -> bool {
+    s.breathe.is_some() || s.calm_along
+}
+
 /// May it start something by itself? Never while anything else wants attention.
 fn free(s: &State) -> bool {
-    !s.menu && !s.focus && !s.down && !s.quiet && !s.hidden && s.alert.is_none() && s.msg_left == 0 && s.fact_left == 0 && s.intro == intro::DONE
+    !s.menu && !s.focus && !s.read_along && !breathing(s) && !s.down && !s.quiet && !s.hidden && s.alert.is_none() && s.msg_left == 0 && s.fact_left == 0 && s.intro == intro::DONE
 }
 
 /// Pick the next thing to do by itself.
@@ -1236,9 +1286,30 @@ fn key_of(r: &Rig, c: Clip, px: f32, body_w: f32, body_h: f32, hover: bool) -> u
         Prop::Ball => put(120.0),
         Prop::Umbrella => put(103.0),
         Prop::Laptop(v) => put(104.0 + v * 6.0),
+        Prop::Book(v) => put(130.0 + v * 8.0),
         Prop::None => {}
     }
     k
+}
+
+/// Food let go at the pointer hangs there for a blink before it drops.
+pub(crate) const HANG: f32 = 0.12;
+
+/// How long turning round takes.
+pub(crate) const TURN: f32 = 0.16;
+
+/// The body as it is shown right now: the act, melting out of the one before, squeezed thin for a
+/// moment when it turns round (the picture flips at once; the squeeze makes that look like a turn).
+pub(crate) fn posed(b: &Body, pet: &Pet, clip: Clip) -> Rig {
+    let mut r = sample(pet, clip, b.t, &b.push());
+    // things the mouse moves directly follow it at once
+    if b.blend < BLEND && !matches!(clip, Clip::Held | Clip::Pull) {
+        r = b.from.mix(&r, smooth(b.blend / BLEND));
+    }
+    if b.turned < TURN && matches!(b.mode, Mode::Rest | Mode::Walk | Mode::Route) {
+        r.sx *= 0.35 + 0.65 * smooth(b.turned / TURN);
+    }
+    r
 }
 
 /// Is anything going on that needs every frame?
@@ -1246,7 +1317,11 @@ pub(crate) fn lively() -> bool {
     let s = ST.lock().unwrap();
     let b = &s.body;
     let still = b.mode == Mode::Rest && matches!(b.shown, Clip::Stand | Clip::Sleep | Clip::Tired | Clip::Sad);
-    !still || s.down || !b.parts.is_empty() || b.meal.is_some() || b.clip.is_some() || b.perch.is_some() || ball::BALL.lock().unwrap().out
+    // a reading pet holds still between looking up and turning a page
+    let reading = b.mode == Mode::Rest && b.clip == Some(Clip::Read) && !crate::anim::read_moving(b.t);
+    let acting = b.clip.is_some() && !reading;
+    let changing = b.blend < BLEND || b.turned < TURN;
+    !(still || reading) || changing || s.down || !b.parts.is_empty() || b.meal.is_some() || acting || b.perch.is_some() || ball::BALL.lock().unwrap().out
 }
 
 /// The line that reaches out of the window right now.
@@ -1312,7 +1387,7 @@ fn busy_area(s: &State, g: &Geo, win: (i32, i32)) -> RECT {
         let (x, y) = (q.x as i32 - win.0, q.y as i32 - win.1);
         r = presence::union(r, RECT { left: x - 8 * px, top: y - 8 * px, right: x + 8 * px, bottom: y + 8 * px });
     }
-    if let Some(m) = &s.body.meal {
+    if let Some(m) = s.body.meal.filter(|m| !m.out) {
         let (x, y) = (m.x as i32 - win.0, m.y as i32 - win.1);
         r = presence::union(r, RECT { left: x - 8 * px, top: y - 14 * px, right: x + 8 * px, bottom: y + 4 * px });
     }
@@ -1459,7 +1534,7 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
             b.parts.retain(|q| q.age < q.life);
             if let Some(m) = &mut b.meal {
                 m.age += dt;
-                if !m.landed {
+                if !m.landed && !(m.out && m.age < HANG) {
                     m.vy += GRAVITY * 0.6 * scale * dt;
                     m.y += m.vy * dt;
                     if m.y >= m.floor {
@@ -1514,6 +1589,22 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
                 if s.body.clip.map_or(true, |c| DANCES.contains(&c)) {
                     s.body.start(Clip::Type);
                 }
+            }
+        }
+
+        // a calm focus round: it sits down with a book, and looks up now and then to see that
+        // you are at it; when the round is over it puts the book away
+        {
+            let want = if breathing(s) { Some(Clip::Meditate) } else if reading_round(s) { Some(Clip::Read) } else { None };
+            let calm = matches!(s.body.clip, Some(Clip::Read | Clip::Meditate));
+            if calm && s.body.clip != want {
+                s.body.clip = None;
+                s.body.t = 0.0;
+            }
+            // breathing wakes it up; reading waits until it is awake
+            let ready = s.body.mode == Mode::Rest && s.body.meal.is_none() && grounded && !s.down && !s.menu && (mood != Pose::Sleep || want == Some(Clip::Meditate));
+            if let Some(c) = want.filter(|_| ready && s.body.clip.is_none()) {
+                s.body.start(c);
             }
         }
 
@@ -1819,9 +1910,27 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
                 // fetch a meal that has landed
                 let reach = half + 2.0 * px;
                 let can_eat = !s.menu && !s.down && s.body.clip.map_or(true, |c| c != Clip::Eat && c != Clip::Flinch && c != Clip::Dizzy);
-                if let (Some(m), true) = (s.body.meal.filter(|m| m.landed), can_eat) {
+                if let (Some(m), true) = (s.body.meal.filter(|m| m.landed || m.out), can_eat) {
                     let d = m.x - s.body.feet.0;
-                    if d.abs() <= reach || s.focus || m.age > 20.0 {
+                    let down_there = m.out && s.body.perch.is_some() && m.floor > s.body.feet.1 + 60.0;
+                    // food from the pointer: off after it at once, even while it is still falling
+                    let wait = !m.landed && d.abs() <= reach;
+                    if down_there && m.landed {
+                        // it fell to the floor below the window: jump down after it
+                        let b = &mut s.body;
+                        b.perch = None;
+                        b.mode = Mode::Air;
+                        b.vel = ((m.x - b.feet.0).clamp(-420.0, 420.0), -320.0);
+                        b.spin = 0.0;
+                        b.soft = true;
+                    } else if wait || down_there {
+                        // right underneath, or not landed yet: watch it come
+                        let b = &mut s.body;
+                        b.mode = Mode::Rest;
+                        if d.abs() > 1.0 {
+                            b.facing = if d > 0.0 { 1 } else { -1 };
+                        }
+                    } else if m.landed && (d.abs() <= reach || s.focus || m.age > if m.out { 30.0 } else { 20.0 }) {
                         let f = &FOODS[m.food];
                         let ev = s.mood.on_fed(f.gain, f.joy);
                         let b = &mut s.body;
@@ -1905,7 +2014,8 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
                 // spontaneous acts never outlive the moment they fit
                 if let Some(c) = s.body.clip {
                     let forced = matches!(c, Clip::Flinch | Clip::Dizzy | Clip::Angry | Clip::Eat | Clip::Land | Clip::SuperLand | Clip::Boing);
-                    if !forced && (mood == Pose::Sleep || (s.focus && s.pomo_running)) {
+                    // reading is the one act a focus round is for
+                    if !forced && ((mood == Pose::Sleep && c != Clip::Meditate) || ((s.focus && s.pomo_running) || s.read_along || breathing(s)) && !matches!(c, Clip::Read | Clip::Meditate)) {
                         s.body.clip = None;
                     }
                 }
@@ -1932,11 +2042,21 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
         // the running act
         let clip = s.body.clip(mood);
         if clip != s.body.shown {
+            // melt from how it looked a moment ago (even if that was the middle of another melt)
+            s.body.from = s.body.last;
+            s.body.blend = 0.0;
             s.body.shown = clip;
             s.body.t = 0.0;
             s.body.emit = 0.0;
         } else {
             s.body.t += dt;
+        }
+        s.body.blend += dt;
+        if s.body.facing != s.body.faced {
+            s.body.faced = s.body.facing;
+            s.body.turned = 0.0;
+        } else {
+            s.body.turned += dt;
         }
         emit(&mut s.body, clip, pet, px, dt);
         weather(s, pet, px, dt);
@@ -1982,7 +2102,8 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
         }
 
         // repaint only when the picture changed
-        let mut rig = sample(pet, clip, s.body.t, &s.body.push());
+        let mut rig = posed(&s.body, pet, clip);
+        s.body.last = rig;
         if s.body.carrying {
             rig.prop = Prop::Ball;
         }
@@ -1993,7 +2114,9 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
         s.body.since += dt;
         // acts look fine at 20 pictures a second; only real movement gets every frame
         let moving = matches!(s.body.mode, Mode::Walk | Mode::Route | Mode::Held | Mode::Pull | Mode::Air | Mode::Web) || clip.travel(s.body.t) != 0.0;
-        let due = s.body.since >= if calm { 0.12 } else if moving { 0.0 } else { 0.045 };
+        // a melt or a turn is quick: every frame of it, or it would jump after all
+        let changing = s.body.blend < BLEND + 0.04 || s.body.turned < TURN + 0.04;
+        let due = s.body.since >= if changing || moving { 0.0 } else if calm { 0.12 } else { 0.045 };
         let repaint = moved || (due && (alive || key != s.body.key));
         if repaint {
             s.body.key = key;

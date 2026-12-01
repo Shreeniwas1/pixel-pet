@@ -116,6 +116,8 @@ pub(crate) enum Clip {
     // at work
     Type,
     Think,
+    Read, // a focus round: reads, and looks up now and then
+    Meditate, // guided breathing: sits with eyes closed and breathes with you
     // how the PC is doing
     Hot,
     Low,
@@ -135,7 +137,7 @@ pub(crate) const COMMON_MACHINE: &[Clip] = &[Clip::Look, Clip::Hop, Clip::Dance,
 /// The moves a pack may ask for by name.
 pub(crate) const ACTS: &[(&str, Clip)] = &[
     ("look", Clip::Look), ("wave", Clip::Wave), ("dance", Clip::Dance), ("hop", Clip::Hop), ("yawn", Clip::Yawn), ("sneeze", Clip::Sneeze), ("sit", Clip::Sit), ("spin", Clip::Spin),
-    ("groove", Clip::Groove), ("headbang", Clip::Headbang), ("disco", Clip::Disco), ("type", Clip::Type), ("think", Clip::Think), ("groom", Clip::Groom), ("wag", Clip::Wag),
+    ("groove", Clip::Groove), ("headbang", Clip::Headbang), ("disco", Clip::Disco), ("type", Clip::Type), ("think", Clip::Think), ("read", Clip::Read), ("meditate", Clip::Meditate), ("groom", Clip::Groom), ("wag", Clip::Wag),
     ("pounce", Clip::Pounce), ("jiggle", Clip::Jiggle), ("phone", Clip::Phone), ("sip", Clip::Sip), ("backflip", Clip::Backflip), ("rev", Clip::Rev), ("drift", Clip::Drift),
     ("honk", Clip::Honk), ("glitch", Clip::Glitch), ("slide", Clip::Slide), ("roar", Clip::Roar), ("spook", Clip::Spook), ("loop", Clip::Loop), ("vanish", Clip::Vanish),
     ("float", Clip::Float), ("hops", Clip::Hops), ("tongue", Clip::Tongue), ("scan", Clip::Beam), ("wheelie", Clip::Wheelie),
@@ -162,6 +164,7 @@ impl Clip {
             Clip::Flying | Clip::Vault | Clip::Brace | Clip::Dangling | Clip::Warping => return None,
             Clip::SuperLand => 1.1,
             Clip::Type => 6.0,
+            Clip::Read | Clip::Meditate => READ_LEN,
             Clip::Think => 3.6,
             Clip::Hot => 4.0,
             Clip::Low => 3.5,
@@ -245,6 +248,7 @@ pub(crate) enum Prop {
     Umbrella,
     Ball,
     Laptop(f32), // how brightly the screen flickers
+    Book(f32),   // how far a page is turned (0 = lying open)
 }
 
 /// One moment of one act.
@@ -322,6 +326,58 @@ impl Rig {
         self.sy *= sy;
         self.sx /= sy.max(0.3).sqrt();
     }
+
+    /// Part of the way from `self` to `to` (k 0..1): how one act melts into the next instead of
+    /// snapping. What cannot be in between (eyes, props, effects) is already the new act's.
+    pub fn mix(&self, to: &Rig, k: f32) -> Rig {
+        let k = k.clamp(0.0, 1.0);
+        let l = |a: f32, b: f32| a + (b - a) * k;
+        // turn the short way round: a spin that ended at 350 degrees comes back by 10, not 350
+        let turn = (to.rot - self.rot + 180.0).rem_euclid(360.0) - 180.0;
+        let foot = |a: (f32, f32), b: (f32, f32)| (l(a.0, b.0), l(a.1, b.1));
+        Rig {
+            dx: l(self.dx, to.dx),
+            dy: l(self.dy, to.dy),
+            sx: l(self.sx, to.sx),
+            sy: l(self.sy, to.sy),
+            shear: l(self.shear, to.shear),
+            rot: to.rot - turn * (1.0 - k),
+            pivot: l(self.pivot, to.pivot),
+            legs: [foot(self.legs[0], to.legs[0]), foot(self.legs[1], to.legs[1])],
+            crouch: l(self.crouch, to.crouch),
+            arms: [l(self.arms[0], to.arms[0]), l(self.arms[1], to.arms[1])],
+            head: foot(self.head, to.head),
+            look: l(self.look, to.look),
+            turn: l(self.turn, to.turn),
+            mouth: l(self.mouth, to.mouth),
+            tail: l(self.tail, to.tail),
+            alpha: l(self.alpha, to.alpha),
+            red: l(self.red, to.red),
+            aura: l(self.aura, to.aura),
+            reach: l(self.reach, to.reach),
+            wing: l(self.wing, to.wing),
+            clones: l(self.clones, to.clones),
+            ..*to
+        }
+    }
+}
+
+/// How long one act takes to melt into the next.
+pub(crate) const BLEND: f32 = 0.18;
+
+/// Smooth start and end: 0..1 to 0..1.
+pub(crate) fn smooth(k: f32) -> f32 {
+    let k = k.clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
+}
+
+/// A number from 0 to 1 that is the same for the same `n` and looks random.
+fn chance(n: f32) -> f32 {
+    let mut h = (n as i32 as u32).wrapping_mul(2654435761) ^ 0x9E37_79B9;
+    h ^= h >> 15;
+    h = h.wrapping_mul(2246822519);
+    h ^= h >> 13;
+    (h & 0xFFFF) as f32 / 65535.0
 }
 
 /// What the physics adds: how the body is being swung, stretched or spun.
@@ -360,9 +416,64 @@ fn arc(t: f32, t0: f32, len: f32) -> f32 {
     }
 }
 
+/// How long one reading lasts; a focus round that is longer simply starts it again.
+pub(crate) const READ_LEN: f32 = 3600.0;
+/// Every so long it looks up to see that you are still at it.
+const READ_CYCLE: f32 = 20.0;
+
+/// Where in its reading the pet is: (looking up 0..1, page turned 0..1, sitting down 0..1).
+/// Each part holds still most of the time, so nothing needs drawing between the moves.
+pub(crate) fn reading(t: f32) -> (f32, f32, f32) {
+    let c = t % READ_CYCLE;
+    let ramp = |from: f32, len: f32| ((c - from) / len).clamp(0.0, 1.0);
+    let up = ramp(12.0, 0.3) - ramp(13.8, 0.3);
+    let page = if (17.0..17.6).contains(&c) { ramp(17.0, 0.6) } else { 0.0 };
+    (up, page, (t / 0.8).min(1.0))
+}
+
+/// One breath: in for 4 seconds, hold for 4, out for 6.
+pub(crate) const BREATH: f32 = 14.0;
+
+/// Where in its breath it is: (how full, 0..1; 0 breathing in, 1 holding, 2 breathing out).
+pub(crate) fn breath(t: f32) -> (f32, u8) {
+    let c = t % BREATH;
+    if c < 4.0 {
+        let k = c / 4.0;
+        (k * k * (3.0 - 2.0 * k), 0)
+    } else if c < 8.0 {
+        (1.0, 1)
+    } else {
+        let k = (c - 8.0) / 6.0;
+        (1.0 - k * k * (3.0 - 2.0 * k), 2)
+    }
+}
+
+/// Is the reading pet moving right now (so it needs every frame)?
+pub(crate) fn read_moving(t: f32) -> bool {
+    let c = t % READ_CYCLE;
+    t < 0.9 || (11.9..12.4).contains(&c) || (13.7..14.2).contains(&c) || (16.9..17.7).contains(&c)
+}
+
+/// One blink somewhere in every 4.2 seconds, at a different moment each time, and now and then
+/// a quick second one: a steady rhythm is what makes a face look mechanical.
 fn blinking(t: f32) -> bool {
-    let k = t % 3.7;
-    k < 0.12 || (1.9..2.0).contains(&k)
+    const EVERY: f32 = 4.2;
+    let n = (t / EVERY).floor();
+    let at = 0.3 + chance(n) * (EVERY - 0.9);
+    let k = t - n * EVERY - at;
+    (0.0..0.12).contains(&k) || (chance(n + 977.0) > 0.7 && (0.24..0.34).contains(&k))
+}
+
+/// Standing still, the weight moves from one foot to the other now and then: (-1..1 which side,
+/// 0..1 how far). Mostly it rests in the middle.
+fn weight_shift(t: f32) -> f32 {
+    const EVERY: f32 = 6.5;
+    let n = (t / EVERY).floor();
+    let k = (t - n * EVERY) / EVERY;
+    let side = if chance(n + 31.0) > 0.5 { 1.0 } else { -1.0 };
+    // lean over in the first part, hold, come back
+    let lean = smooth(k / 0.15) - smooth((k - 0.55) / 0.15);
+    side * lean
 }
 
 /// The body of `pet` at second `t` of `clip`.
@@ -384,7 +495,17 @@ pub(crate) fn sample(pet: &Pet, clip: Clip, t: f32, p: &Push) -> Rig {
         r.sy = 1.0 + 0.01 * osc(t, 1.3); // a running engine
     }
     match clip {
-        Clip::Stand => {}
+        Clip::Stand => {
+            if pet.build != Build::Wheels {
+                // shifts its weight now and then, with the head following a little later
+                let w = weight_shift(t);
+                let late = weight_shift(t - 0.25);
+                r.dx = 0.45 * w;
+                r.rot = -1.6 * w;
+                r.head = (0.35 * late, 0.0);
+                r.tail = 0.5 * osc(t, 0.5) - 0.4 * w;
+            }
+        }
         Clip::Sleep => {
             r.eyes = Eyes::Closed;
             r.crouch = 1.0;
@@ -438,6 +559,12 @@ pub(crate) fn sample(pet: &Pet, clip: Clip, t: f32, p: &Push) -> Rig {
             let step = if run { 2.2 } else { 1.5 };
             r.legs = [(s * step, (c * 1.2).max(0.0)), (-s * step, (-c * 1.2).max(0.0))];
             r.dy = if pet.build == Build::Legs { s.abs() * if run { 1.3 } else { 0.6 } } else { r.dy };
+            if pet.build == Build::Legs {
+                // squashes as a foot comes down, stretches on the way up
+                let push = if run { 0.06 } else { 0.035 };
+                r.squash(1.0 + push * (s.abs() - 0.55));
+                r.head = (0.0, 0.3 * (1.0 - s.abs())); // the head dips a moment after each step
+            }
             r.shear = if run { 0.16 } else { 0.05 };
             r.rot = if pet.build == Build::Legs { c * if run { 3.0 } else { 2.5 } } else { 0.0 };
             let sw = if run { 60.0 } else { 32.0 };
@@ -841,6 +968,38 @@ pub(crate) fn sample(pet: &Pet, clip: Clip, t: f32, p: &Push) -> Rig {
                 r.dy += 0.25 * osc(t, 5.0).abs(); // hums along
             }
         }
+        Clip::Read => {
+            // sits down with a book; looks up at you now and then, turns a page now and then
+            let (up, page, sit) = reading(t);
+            r.crouch = sit;
+            r.legs = [(-1.2 * sit, 0.0), (1.2 * sit, 0.0)];
+            r.arms_front = true;
+            r.arms = [40.0, 40.0 + 6.0 * page];
+            r.prop = if sit > 0.5 { Prop::Book(page) } else { Prop::None };
+            r.head = (0.0, 0.5 - 0.6 * up);
+            r.eyes = if up > 0.5 { Eyes::Open } else { Eyes::Half };
+            r.look = 0.6 * (1.0 - up); // down at the book, then straight at you
+            if pet.arms.is_none() {
+                // no hands for a book: it just sits quietly and keeps an eye on you
+                r.crouch = 0.0;
+                r.prop = Prop::None;
+            }
+        }
+        Clip::Meditate => {
+            // sits with its eyes shut, hands out, and swells and settles with the breath
+            let sit = (t / 0.8).min(1.0);
+            let (full, _) = breath(t);
+            r.crouch = sit;
+            r.legs = [(-1.2 * sit, 0.0), (1.2 * sit, 0.0)];
+            r.arms = [55.0 + 10.0 * full, 55.0 + 10.0 * full];
+            r.eyes = Eyes::Closed;
+            r.squash(1.0 + 0.07 * full);
+            r.head = (0.0, -0.3 * full);
+            r.dy += 0.4 * full;
+            if pet.arms.is_none() {
+                r.crouch = 0.0;
+            }
+        }
         Clip::Think => {
             let e = ease(t, len, 0.4);
             r.arms_front = true;
@@ -1007,7 +1166,7 @@ mod tests {
         Clip::Fall, Clip::Land, Clip::Boing, Clip::Flinch, Clip::Dizzy, Clip::Angry, Clip::Eat, Clip::Look, Clip::Wave, Clip::Dance, Clip::Hop,
         Clip::Yawn, Clip::Sneeze, Clip::Sit, Clip::Spin, Clip::Hungry, Clip::Groom, Clip::Wag, Clip::Pounce, Clip::Jiggle, Clip::Phone, Clip::Sip,
         Clip::Backflip, Clip::Rev, Clip::Drift, Clip::Honk, Clip::Glitch, Clip::Slide, Clip::Roar, Clip::Spook, Clip::Loop, Clip::Vanish,
-        Clip::Float, Clip::Hops, Clip::Tongue, Clip::Beam, Clip::Wheelie, Clip::Groove, Clip::Headbang, Clip::Disco, Clip::Climb, Clip::Glide, Clip::Hot, Clip::Low, Clip::Charge, Clip::Type, Clip::Think,
+        Clip::Float, Clip::Hops, Clip::Tongue, Clip::Beam, Clip::Wheelie, Clip::Groove, Clip::Headbang, Clip::Disco, Clip::Climb, Clip::Glide, Clip::Hot, Clip::Low, Clip::Charge, Clip::Type, Clip::Think, Clip::Read, Clip::Meditate,
         Clip::Blast, Clip::Soar, Clip::Flare, Clip::Punch, Clip::Storm, Clip::Stomp, Clip::Zap, Clip::Swing, Clip::Hang, Clip::Line, Clip::Portal, Clip::Levitate, Clip::Pulse, Clip::Fade, Clip::Shrink, Clip::Giant, Clip::Slice, Clip::Reach, Clip::Bloom, Clip::Lull, Clip::Doubles, Clip::Moonrise, Clip::BigFist, Clip::Kneel, Clip::Echo, Clip::Dash, Clip::Spikes,
         Clip::Bubble, Clip::Orbit, Clip::Blaze, Clip::Surf, Clip::Limbs, Clip::Lob, Clip::Flick, Clip::Swinging, Clip::Zipping, Clip::Hanging, Clip::Flying, Clip::Vault, Clip::Brace, Clip::Dangling, Clip::Warping, Clip::SuperLand,
     ];
@@ -1049,6 +1208,42 @@ mod tests {
                 assert!(turn < 8.0 || turn > 352.0, "{} {c:?} ends turned by {turn}", pet.name);
                 assert!((end.dy - stand.dy).abs() < 2.5, "{} {c:?} ends at height {}", pet.name, end.dy);
                 assert_eq!(end.alpha, 1.0, "{} {c:?} ends see-through", pet.name);
+            }
+        }
+    }
+
+    #[test]
+    fn one_act_melts_into_the_next_and_ends_exactly_on_it() {
+        let cat = &PETS[0];
+        let from = sample(cat, Clip::Run, 0.37, &Push::NONE);
+        let to = sample(cat, Clip::Stand, 0.0, &Push::NONE);
+        assert_eq!(from.mix(&to, 1.0), to);
+        let half = from.mix(&to, 0.5);
+        assert!((half.arms[1] - (from.arms[1] + to.arms[1]) / 2.0).abs() < 1e-3);
+        // a spin that ended at 350 degrees comes back the short way
+        let spun = Rig { rot: 350.0, ..Rig::REST };
+        let back = spun.mix(&Rig::REST, 0.5);
+        assert!((back.rot.rem_euclid(360.0) - 355.0).abs() < 1e-3, "{}", back.rot);
+    }
+
+    #[test]
+    fn blinks_come_at_uneven_moments_but_often_enough() {
+        let starts: Vec<f32> = (1..4000)
+            .map(|i| i as f32 * 0.01)
+            .filter(|t| blinking(*t) && !blinking(*t - 0.01))
+            .collect();
+        assert!(starts.len() >= 8, "only {} blinks in 40 s", starts.len());
+        let gaps: Vec<f32> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+        let (lo, hi) = gaps.iter().fold((f32::MAX, 0.0f32), |(a, b), g| (a.min(*g), b.max(*g)));
+        assert!(hi - lo > 1.0, "blinks are too regular: {gaps:?}");
+    }
+
+    #[test]
+    fn standing_still_shifts_its_weight_only_a_little() {
+        for pet in PETS.iter() {
+            for i in 0..300 {
+                let r = sample(pet, Clip::Stand, i as f32 * 0.1, &Push::NONE);
+                assert!(r.dx.abs() <= 0.5 && r.rot.abs() <= 2.0, "{} at {}", pet.name, i);
             }
         }
     }

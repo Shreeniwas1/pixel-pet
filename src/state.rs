@@ -39,8 +39,22 @@ pub(crate) struct State {
     pub coach: Coach,
     pub watch: Watch,
     pub nudge: nudge::Nudge,
+    pub focus_calm: bool,       // focus rounds: the pet reads and a small bubble keeps time
+    pub read_along: bool,       // the second pet: the first is reading through a focus round
+    pub calm_along: bool,       // the second pet: the first is breathing with you
+    pub breathe: Option<(Instant, u32)>, // a breathing session: when it began, how many seconds
+    pub breathe_len: usize,     // which of BREATHE_MINS
+    pub mindful: (u32, u32, u32), // minutes of breathing: (day, that day, in all)
     pub nudge_on: bool,         // a word when a focus round drifts off to a distraction
     pub distract: Vec<String>,  // the user's own distracting programs
+    pub hush_on: bool,          // Windows' own do not disturb during focus rounds
+    pub hushed: bool,           // the pet turned it on, and must turn it off again
+    pub block_on: bool,         // cover distracting sites and programs in focus rounds
+    pub block_sites: u32,       // which of nudge::SITES, one bit each
+    pub block_own: Vec<String>, // sites the user added, as the word their titles show
+    pub block_apps: bool,       // the programs on the distract list too
+    pub block_pass: bool,       // a five-minute pass may be asked for
+    pub round: crate::round::Round, // what happened in this focus round
     pub screen: screentime::Usage,
     pub screen_on: bool,        // count which programs are in front
     pub care_on: bool,
@@ -214,6 +228,7 @@ pub(crate) enum MAct {
     PetPage(usize),
     PetTab(usize),
     Clips,
+    Breathe,
     Builds,
     BuildAdd,
     BuildOpen(usize),
@@ -234,6 +249,13 @@ pub(crate) enum MAct {
     BirthDay,
     BirthForget,
     FactTopic(usize),
+    BlockOn,
+    BlockSitesPage,
+    BlockSite(usize),
+    BlockAdd,
+    BlockForget(usize),
+    BlockApps,
+    BlockPass,
     Garden,
     GardenPot(usize),
     GardenWater,
@@ -305,6 +327,8 @@ pub(crate) fn pomo_toggle(s: &mut State) {
 
 /// Move to the next phase (paused, waiting for START). Only a finished focus round counts.
 pub(crate) fn pomo_advance(s: &mut State, finished: bool) {
+    s.round = crate::round::Round::new();
+    crate::block::round_over();
     if s.pomo_phase == 0 {
         if finished {
             s.pomo_done += 1;
@@ -350,8 +374,11 @@ pub(crate) fn quiet_label(s: &State, now: i64) -> String {
 
 /// It keeps what it would say for later: asked to, in a focus round, or in a meeting. What the
 /// user asked to be told (tasks and meetings) still comes.
+/// How long a breathing session can be, in minutes.
+pub(crate) const BREATHE_MINS: [u32; 3] = [1, 3, 5];
+
 pub(crate) fn hushed(s: &State, now: i64) -> bool {
-    s.quiet_until > now || (s.quiet_focus && s.focus && s.pomo_running && s.pomo_phase == 0) || (s.quiet_meetings && calendar::in_meeting())
+    s.breathe.is_some() || s.quiet_until > now || (s.quiet_focus && s.focus && s.pomo_running && s.pomo_phase == 0) || (s.quiet_meetings && calendar::in_meeting())
 }
 
 pub(crate) const NO_RECT: RECT = RECT { left: 0, top: 0, right: 0, bottom: 0 };
@@ -375,8 +402,22 @@ pub(crate) static ST: Mutex<State> = Mutex::new(State {
     coach: Coach::new(),
     watch: Watch::new(),
     nudge: nudge::Nudge::new(),
+    focus_calm: true,
+    read_along: false,
+    calm_along: false,
+    breathe: None,
+    breathe_len: 1,
+    mindful: (0, 0, 0),
     nudge_on: true,
     distract: Vec::new(),
+    hush_on: false,
+    hushed: false,
+    block_on: false,
+    block_sites: crate::block::ALL_SITES,
+    block_own: Vec::new(),
+    block_apps: true,
+    block_pass: true,
+    round: crate::round::Round::new(),
     screen: screentime::Usage::new(),
     screen_on: true,
     care_on: true,

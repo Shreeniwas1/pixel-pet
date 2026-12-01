@@ -27,7 +27,8 @@ unsafe fn apply_opacity(hwnd: HWND) {
         if previewing {
             OPACITY_PREVIEW.fetch_sub(1, Relaxed);
         }
-        if !previewing && (s.menu || s.alert.is_some() || s.msg_left > 0 || s.fact_left > 0 || s.focus) {
+        let loud_focus = s.focus && !(s.focus_calm && s.pomo_running && !s.hover);
+        if !previewing && (s.menu || s.alert.is_some() || s.msg_left > 0 || s.fact_left > 0 || loud_focus) {
             255
         } else {
             (OPACITIES[s.opacity.min(OPACITIES.len() - 1)] * 255 / 100) as i32
@@ -169,20 +170,52 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
         }
 
         // screen time: the program in front, while somebody is there
+        // a focus round running on this pet (the second pet leaves it all to the first)
+        let in_round = s.focus && s.pomo_running && s.pomo_phase == 0 && !friend::is_friend();
         if look {
             let secs = COUNTED.lock().unwrap().replace(Instant::now()).map_or(0, |t| t.elapsed().as_secs_f32().round() as u32);
-            if s.screen_on && idle < screentime::IDLE && secs <= 5 && !friend::is_friend() {
+            if idle < screentime::IDLE && secs <= 5 && !friend::is_friend() {
                 if let Some(exe) = screentime::program(&app) {
-                    s.screen.add((now / 1440) as u32, &exe, secs);
+                    if s.screen_on {
+                        s.screen.add((now / 1440) as u32, &exe, secs);
+                    }
+                    if in_round {
+                        s.round.add(&exe, secs); // for the few words at the end of the round
+                    }
                 }
+            }
+        }
+
+        // Windows' own do not disturb, for the length of a round
+        let want = s.hush_on && in_round;
+        if crate::hush::tend(want, &mut s.hushed) {
+            save_cfg(&s); // so a crash mid-round still gives the notifications back next time
+        }
+
+        // blocking: a panel over the distraction itself, while a round runs
+        let mut covering = false;
+        if look {
+            let exe = app.rsplit(['\\', '/']).next().unwrap_or("");
+            let apps = s.block_apps.then_some(&s.distract[..]);
+            let found = if in_round && s.block_on { crate::block::blocked(exe, &title, s.block_sites, &s.block_own, apps) } else { None };
+            match found.filter(|(name, _)| !crate::block::passed(name)) {
+                Some((name, browser)) => {
+                    covering = true;
+                    let mins = pomo_remaining(&s).div_ceil(60);
+                    if crate::block::cover(&name, browser, mins, s.block_pass) {
+                        s.round.blocks += 1;
+                    }
+                }
+                None => crate::block::uncover(),
             }
         }
 
         // drifting off in a focus round: what is in front is known once a second
         if look {
-            let focusing = s.nudge_on && s.focus && s.pomo_running && s.pomo_phase == 0 && !friend::is_friend();
+            let focusing = s.nudge_on && in_round;
             let exe = app.rsplit(['\\', '/']).next().unwrap_or("");
-            let away = if focusing { nudge::distraction(exe, &title, &s.distract) } else { None };
+            // what is covered needs no word as well
+            let away = if focusing && !covering { nudge::distraction(exe, &title, &s.distract) } else { None };
             if let Some(name) = s.nudge.tick(focusing, away) {
                 if s.alert.is_none() && !full && !s.menu && s.eye_left == 0 {
                     let (mins, said) = (pomo_remaining(&s).div_ceil(60), s.nudge.said);
@@ -223,6 +256,23 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
                 body::react(&mut s, Clip::Cheer);
                 say_text(&mut s, &words, 16);
                 sound::play(Sound::Happy);
+            }
+        }
+
+        // a breathing session that has run its time
+        if let Some((began, secs)) = s.breathe {
+            if began.elapsed().as_secs() >= secs as u64 {
+                s.breathe = None;
+                let mins = secs / 60;
+                let day = (now / 1440) as u32;
+                let today = if s.mindful.0 == day { s.mindful.1 } else { 0 };
+                s.mindful = (day, today + mins, s.mindful.2 + mins);
+                let words = if mins == 1 { "That was a calm minute. Well done.".to_string() } else { format!("That was {mins} calm minutes. Well done.") };
+                say_text(&mut s, &words, 16);
+                body::react(&mut s, Clip::Stretch);
+                sound::play(Sound::Happy);
+                body::gain(&mut s, 2);
+                save_cfg(&s);
             }
         }
 
@@ -347,12 +397,17 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
         if s.pomo_running && pomo_remaining(&s) == 0 {
             let was_focus = s.pomo_phase == 0;
             let mins = (pomo_len(&s) / 60) as u32; // before the break begins
+            // the round in a few words, before a new one forgets it
+            let summary = (was_focus && !friend::is_friend()).then(|| s.round.summary(mins, s.nudge.said));
             pomo_advance(&mut s, true);
             if was_focus {
                 s.stats.at_hours(now.rem_euclid(1440) as u32, mins);
                 let ev = s.mood.on_focus_done();
                 body::gain(&mut s, wardrobe::XP_FOCUS);
                 say(&mut s, ev);
+                if let Some(t) = summary {
+                    say_text(&mut s, &t, 30);
+                }
                 if s.stats.record((now / 1440) as u32, mins) {
                     let g = s.stats.goal;
                     say_text(&mut s, &format!("Daily goal reached: {g} focus sessions! Amazing."), 24);

@@ -213,6 +213,8 @@ const UMBRELLA: &[&[u8]] = &[
     b"........KK........",
 ];
 const LAPTOP: &[&[u8]] = &[b".KKKKKKKKKK.", b".KnnnnnnnnK.", b".KnnniinnnK.", b".KnnniinnnK.", b".KnnnnnnnnK.", b"KKKKKKKKKKKK", b"KVVVVVVVVVVK", b"KKKKKKKKKKKK"];
+/// A small open book: two pages with lines of text, a red cover under them.
+const BOOK: &[&[u8]] = &[b"KKKK.KKKK", b"KinnKnniK", b"KiiiKiiiK", b"KinnKnniK", b"KRRRRRRRK", b"KKKKKKKKK"];
 const CUP: &[&[u8]] = &[b"KKKKK.", b"KdddKK", b"KiiiKK", b"KiiiK.", b".KKK.."];
 
 /// Draw the pet in this pose, facing right, standing on the floor line.
@@ -430,6 +432,19 @@ pub(crate) fn compose(pet: &Pet, r: &Rig) -> Canvas {
             let y = if pet.arms.is_some() { head_y + pet.mouth.1 as f32 } else { head_y - 7.0 };
             cv.grid(ball::ART, x, y);
         }
+        Prop::Book(k) => {
+            // held low in its lap, under its face
+            let (bw, bh) = (BOOK[0].len() as f32, BOOK.len() as f32);
+            let x = -bw / 2.0 + 1.0;
+            let y = bottom - bh + 2.0;
+            cv.grid(BOOK, x, y);
+            if k > 0.0 {
+                // a page lifting off the right and laying itself down on the left
+                let px = x + bw - 2.0 - (bw - 3.0) * k;
+                cv.cell(px, y - 1.0 - 2.0 * (1.0 - (2.0 * k - 1.0).abs()), 1.0, bh - 3.0, PET_INK);
+                cv.cell(px + 0.34, y - 0.67 - 2.0 * (1.0 - (2.0 * k - 1.0).abs()), 0.67, bh - 3.67, col(b'i'));
+            }
+        }
         Prop::Laptop(k) => {
             // we see its back, and the glow of the screen on the keyboard
             let y = bottom - 1.0;
@@ -608,7 +623,7 @@ mod tests {
     #[test]
     fn no_pose_is_cut_off_by_the_canvas() {
         for pet in PETS.iter() {
-            for &c in COMMON.iter().chain(pet.tricks).chain(&[Clip::Walk, Clip::Run, Clip::Held, Clip::Fall, Clip::Cheer, Clip::Eat, Clip::Groove, Clip::Headbang, Clip::Disco, Clip::Climb, Clip::Glide, Clip::Hot, Clip::Low, Clip::Charge, Clip::Type, Clip::Think, Clip::Flying, Clip::Vault, Clip::Brace, Clip::Dangling, Clip::Warping, Clip::SuperLand]) {
+            for &c in COMMON.iter().chain(pet.tricks).chain(&[Clip::Walk, Clip::Run, Clip::Held, Clip::Fall, Clip::Cheer, Clip::Eat, Clip::Groove, Clip::Headbang, Clip::Disco, Clip::Climb, Clip::Glide, Clip::Hot, Clip::Low, Clip::Charge, Clip::Type, Clip::Think, Clip::Read, Clip::Meditate, Clip::Flying, Clip::Vault, Clip::Brace, Clip::Dangling, Clip::Warping, Clip::SuperLand]) {
                 for i in 0..15 {
                     let t = i as f32 / 15.0 * c.secs().unwrap_or(2.0);
                     let r = sample(pet, c, t, &Push { food: pet.foods[0], ..Push::NONE });
@@ -736,6 +751,11 @@ mod tests {
         sheet("powers", powers, 18);
         let walk = (0..16usize).flat_map(|p| (0..4).map(move |i| (p, Clip::Walk, 0.5 + i as f32 * 0.13))).collect();
         sheet("walk", walk, 8);
+        // a focus round: reading, looking up at you, turning a page
+        let read = (0..16usize).flat_map(|p| [5.0, 13.0, 17.3].map(|t| (p, Clip::Read, t))).collect();
+        sheet("read", read, 12);
+        let calm = (0..16usize).flat_map(|p| [2.0, 6.0, 12.0].map(|t| (p, Clip::Meditate, t))).collect();
+        sheet("meditate", calm, 12);
         let acts = [Clip::Sleep, Clip::Held, Clip::Pull, Clip::Flinch, Clip::Dizzy, Clip::Angry, Clip::Eat, Clip::Cheer, Clip::Wave, Clip::Dance, Clip::Sit, Clip::Yawn];
         let per = (0..16usize).flat_map(|p| acts.map(|c| (p, c, c.secs().map_or(0.6, |s| s * 0.42)))).collect();
         sheet("acts", per, acts.len() as i32);

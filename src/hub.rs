@@ -49,6 +49,7 @@ pub(crate) struct HubView {
     pub garden: garden::View,
     pub quiet: (String, bool, bool, bool), // how long, on now, in focus rounds, in meetings
     pub files_on: bool,
+    pub breathe: (bool, u32), // a session going, its length in minutes
 }
 
 // home is page 0
@@ -75,10 +76,13 @@ const PAGE_WORK: u8 = 10;
 const PAGE_TOOLS: u8 = 11;
 /// The first settings group; group `g` is page `PAGE_GROUP + g`.
 pub(crate) const PAGE_GROUP: u8 = 21;
+/// Blocking distractions in focus rounds, and the sites to block (after the settings groups).
+pub(crate) const PAGE_BLOCK: u8 = 40;
+pub(crate) const PAGE_BLOCK_SITES: u8 = 41;
 
 /// How many setting numbers there are, and the ones not in use.
 #[cfg(test)]
-const SETTINGS: usize = 50;
+const SETTINGS: usize = 54;
 #[cfg(test)]
 const RETIRED: &[usize] = &[35];
 
@@ -108,7 +112,7 @@ pub(crate) const GROUP_ROW: i32 = 42;
 pub(crate) const OPTION_GROUPS: &[(&str, &str, &[usize])] = &[
     ("SHOW", "", &[18, 1, 2, 19, 36, 13, 14, 49, 0, 46, 27]), // download, upload, bits, CPU and memory, now playing, AI tokens, cache reads, screen time, facts, fact topics, chatter
     ("THEME, SIZE, SEASONS", "", &[16, 6, 17, 9, 39, 40, 41]), // theme, size, opacity, position, seasons, the south, birthday
-    ("TIMER, BREAKS, QUIET", "", &[8, 7, 47, 48, 3, 4, 42, 43, 44]), // pomodoro, daily goal, nudge when distracted, this app distracts me, break coach, system alerts, do not disturb, in focus rounds, in meetings
+    ("TIMER, BREAKS, QUIET", "", &[8, 7, 50, 51, 47, 48, 53, 52, 3, 4, 42, 43, 44]), // pomodoro, daily goal, calm focus, breathing, nudge when distracted, this app distracts me, block distractions, silence notifications, break coach, system alerts, do not disturb, in focus rounds, in meetings
     ("BEHAVIOUR", "WALKING, TRICKS, SOUNDS, SLEEP", &[12, 22, 23, 24, 25, 33]), // wander, tricks, gravity, left click, sleep, sounds
     ("WHERE IT GOES", "MONITORS, WINDOWS, ON TOP", &[28, 34, 20, 21]), // visit monitors, walk on windows, always on top, click through
     ("REACTIONS", "MUSIC, CODING, DOWNLOADS, YOUR PC", &[26, 32, 45, 31]), // dance, coding buddy, downloads and copies, react to the PC
@@ -121,7 +125,7 @@ pub(crate) const OPTION_GROUPS: &[(&str, &str, &[usize])] = &[
 pub(crate) const OPTION_GROUPS: &[(&str, &str, &[usize])] = &[
     ("SHOW", "", &[18, 1, 2, 19, 36, 13, 14, 49, 0, 46, 27]), // download, upload, bits, CPU and memory, now playing, AI tokens, cache reads, screen time, facts, fact topics, chatter
     ("THEME, SIZE, SEASONS", "", &[16, 6, 17, 9, 39, 40, 41]), // theme, size, opacity, position, seasons, the south, birthday
-    ("TIMER, BREAKS, QUIET", "", &[8, 7, 47, 48, 3, 4, 42, 43, 44]), // pomodoro, daily goal, nudge when distracted, this app distracts me, break coach, system alerts, do not disturb, in focus rounds, in meetings
+    ("TIMER, BREAKS, QUIET", "", &[8, 7, 50, 51, 47, 48, 3, 4, 42, 43, 44]), // pomodoro, daily goal, calm focus, breathing, nudge when distracted, this app distracts me, break coach, system alerts, do not disturb, in focus rounds, in meetings
     ("BEHAVIOUR", "WALKING, TRICKS, SOUNDS, SLEEP", &[12, 22, 23, 24, 25, 33]), // wander, tricks, gravity, left click, sleep, sounds
     ("WHERE IT GOES", "MONITORS, WINDOWS, ON TOP", &[28, 34, 20, 21]), // visit monitors, walk on windows, always on top, click through
     ("REACTIONS", "MUSIC, CODING, DOWNLOADS, YOUR PC", &[26, 32, 45, 31]), // dance, coding buddy, downloads, react to the PC
@@ -139,6 +143,8 @@ pub(crate) fn parent_page(page: u8) -> u8 {
         PAGE_CAL | PAGE_BUILDS => PAGE_WORK,
         PAGE_POSITION | PAGE_BIRTHDAY => PAGE_GROUP + GROUP_LOOK,
         PAGE_FACTS => PAGE_GROUP + GROUP_SHOW,
+        PAGE_BLOCK => PAGE_GROUP + GROUP_FOCUS,
+        PAGE_BLOCK_SITES => PAGE_BLOCK,
         PAGE_KEYS | PAGE_UPDATE => PAGE_GROUP + GROUP_KEYS,
         p if p >= PAGE_GROUP => match p - PAGE_GROUP {
             GROUP_SHOW => 0,
@@ -183,7 +189,7 @@ pub(crate) fn page_height(page: u8, x: Extra, u: &dyn Fn(i32) -> i32) -> i32 {
     match page {
         0 => u(CARD_H) + gap + tiles(3) + gap + u(FOOT_H) + if x.guide { u(62) + gap } else { 0 } + if x.now { u(NOW_H) + gap } else { 0 },
         PAGE_LOOKS | PAGE_PET | PAGE_TOOLS | PAGE_WORK => tiles(3),
-        PAGE_BREAKS | PAGE_CAL | PAGE_BUILDS | PAGE_UPDATE | PAGE_GALLERY | PAGE_BIRTHDAY | PAGE_FACTS => x.lines as i32 * u(OPT_ROW) + u(36),
+        PAGE_BREAKS | PAGE_CAL | PAGE_BUILDS | PAGE_UPDATE | PAGE_GALLERY | PAGE_BIRTHDAY | PAGE_FACTS | PAGE_BLOCK | PAGE_BLOCK_SITES => x.lines as i32 * u(OPT_ROW) + u(36),
         PAGE_PACKS => (pack::MOST as i32 + 3) * u(OPT_ROW) + u(34),
         PAGE_PICK => {
             let tabs = (x.tabs as i32 + TABS - 1) / TABS + x.packs as i32;
@@ -341,6 +347,35 @@ fn lines_of(page: u8, s: &State) -> (Vec<Line>, String) {
                 .collect();
             (l, if s.facts_on { "The facts I tell come only from the topics ticked here." } else { "Facts are off. Turn on SHOW FACTS to hear them." }.into())
         }
+        PAGE_BLOCK => {
+            let dim = if s.block_on { Tone::Plain } else { Tone::Dim };
+            let chosen = (s.block_sites & crate::block::ALL_SITES).count_ones();
+            let mut l = vec![
+                Line { text: "BLOCK IN FOCUS ROUNDS".into(), tick: Some(s.block_on), act: Some(MAct::BlockOn), ..Line::default() },
+                Line::new("SITES", format!("{chosen} OF {} >", crate::nudge::SITES.len()), MAct::BlockSitesPage).toned(dim),
+            ];
+            for (i, site) in s.block_own.iter().enumerate() {
+                l.push(Line { text: site.to_uppercase(), right: "MY SITE".into(), del: Some(MAct::BlockForget(i)), tone: dim, ..Line::default() });
+            }
+            if s.block_own.len() < crate::block::MOST_OWN {
+                l.push(Line::new("+ ADD THE SITE YOU COPIED", "", MAct::BlockAdd).toned(Tone::Add));
+            }
+            // browsers on the list do not count: only their sites are ever blocked
+            let listed = s.distract.iter().filter(|e| !rules::is_browser(e)).count();
+            let apps = if listed == 0 { "NONE YET".to_string() } else { format!("{listed} LISTED") };
+            l.push(Line { text: "ALSO MY DISTRACTING APPS".into(), right: apps, tick: Some(s.block_apps), act: Some(MAct::BlockApps), tone: dim, ..Line::default() });
+            l.push(Line { text: "ALLOW ONE 5 MIN PASS".into(), tick: Some(s.block_pass), act: Some(MAct::BlockPass), tone: dim, ..Line::default() });
+            (l, "In a focus round I cover these until it is over. Copy a site's address, then add it here.".into())
+        }
+        PAGE_BLOCK_SITES => {
+            let dim = if s.block_on { Tone::Plain } else { Tone::Dim };
+            let l = crate::nudge::SITES
+                .iter()
+                .enumerate()
+                .map(|(i, (_, name))| Line { text: name.to_uppercase(), tick: Some(s.block_sites & (1 << i) != 0), act: Some(MAct::BlockSite(i)), tone: dim, ..Line::default() })
+                .collect();
+            (l, "Ticked sites are covered during focus rounds.".into())
+        }
         _ => (Vec::new(), String::new()),
     }
 }
@@ -444,6 +479,7 @@ fn tiles_of(page: u8, ms: &HubView) -> Vec<Tile> {
             ("VS CODE", &ICON_CODE, UP_BLUE, MAct::Code, key(11)),
             ("CLIPBOARD", &ICON_CLIP, GREEN, MAct::Clips, if ms.clips_on { key(12) } else { "OFF".to_string() }),
             ("LAUNCH", &ICON_LAUNCH, ALERT_ORANGE, MAct::LaunchPage, format!("{} THINGS", ms.launch.len())),
+            ("BREATHE", &ICON_BREATHE, PINK, MAct::Breathe, if ms.breathe.0 { "STOP".to_string() } else { format!("{} MIN, CALM", ms.breathe.1) }),
         ],
         _ => Vec::new(),
     }
@@ -465,7 +501,7 @@ pub(crate) unsafe fn hub_view() -> HubView {
             opacity: s.opacity,
             flags: [s.facts_on, s.show_up, s.bits, s.care_on, s.sys_on, s.dnd_on, s.walk_on, s.tokens_on, s.cache_on, s.autostart, s.show_speed, s.show_pc, s.on_top, s.through, s.tricks_on, s.gravity],
             click_hits: s.click_hits,
-            more: vec![s.dance_on, s.talk_on, s.visit_on, rules::is_listed(&s.hide_for, &s.last_app), s.shortcut, s.react_on, s.buddy_on, s.sound_on, s.perch_on, true, s.show_now, /* 37 to 46 are not kept here */ false, false, false, false, false, false, false, false, false, false, s.nudge_on, rules::is_listed(&s.distract, &s.last_app), s.screen_on],
+            more: vec![s.dance_on, s.talk_on, s.visit_on, rules::is_listed(&s.hide_for, &s.last_app), s.shortcut, s.react_on, s.buddy_on, s.sound_on, s.perch_on, true, s.show_now, /* 37 to 46 are not kept here */ false, false, false, false, false, false, false, false, false, false, s.nudge_on, rules::is_listed(&s.distract, &s.last_app), s.screen_on, s.focus_calm, /* 51 */ false, s.hush_on, s.block_on],
             now: media::NOW.lock().unwrap().clone(),
             launch: s.launch.clone(),
             friend: s.friend,
@@ -493,6 +529,7 @@ pub(crate) unsafe fn hub_view() -> HubView {
             guide: s.intro != crate::intro::DONE,
             seasons: (s.seasons_on, s.south),
             files_on: s.files_on,
+            breathe: (s.breathe.is_some(), BREATHE_MINS[s.breathe_len.min(BREATHE_MINS.len() - 1)]),
             quiet: {
                 let now = local_now().0;
                 (quiet_label(&s, now), hushed(&s, now), s.quiet_focus, s.quiet_meetings)
@@ -585,6 +622,8 @@ pub(crate) unsafe fn draw_hub(dc: HDC, art: &mut Surface, scale: f32, ox: i32, b
             PAGE_GALLERY => "PACK GALLERY",
             PAGE_BIRTHDAY => "YOUR BIRTHDAY",
             PAGE_FACTS => "FACT TOPICS",
+            PAGE_BLOCK => "BLOCK DISTRACTIONS",
+            PAGE_BLOCK_SITES => "SITES TO BLOCK",
             PAGE_GARDEN => "GARDEN",
             PAGE_PET => "PET",
             PAGE_LOOKS => "LOOKS",
@@ -661,7 +700,7 @@ pub(crate) unsafe fn draw_hub(dc: HDC, art: &mut Surface, scale: f32, ox: i32, b
                 draw_tiles(dc, &mut mrects, tiles_of(ms.page, ms), ix, top, iw, &u);
             }
             PAGE_GARDEN => garden::draw(dc, art, &mut mrects, pet, &ms.garden, ix, top, iw, scale),
-            PAGE_BREAKS | PAGE_CAL | PAGE_BUILDS | PAGE_UPDATE | PAGE_GALLERY | PAGE_BIRTHDAY | PAGE_FACTS => draw_lines(dc, &mut mrects, &ms.lines, &ms.hint, ix, top, iw, &u),
+            PAGE_BREAKS | PAGE_CAL | PAGE_BUILDS | PAGE_UPDATE | PAGE_GALLERY | PAGE_BIRTHDAY | PAGE_FACTS | PAGE_BLOCK | PAGE_BLOCK_SITES => draw_lines(dc, &mut mrects, &ms.lines, &ms.hint, ix, top, iw, &u),
             PAGE_PICK => {
                 let chosen = if ms.picking_friend { ms.friend.checked_sub(1) } else { Some(ms.pet) };
                 let small = CreateFontW(-u(11), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 3, 49, wide("Consolas").as_ptr());
@@ -995,6 +1034,10 @@ pub(crate) unsafe fn draw_hub(dc: HDC, art: &mut Surface, scale: f32, ox: i32, b
                     ("NUDGE WHEN DISTRACTED", more(47), String::new()),
                     (&distract_label, more(48), String::new()),
                     ("SCREEN TIME", more(49), String::new()),
+                    ("CALM FOCUS (PET READS)", more(50), String::new()),
+                    ("BREATHING", None, format!("{} MIN", ms.breathe.1)),
+                    (if crate::hush::available() { "SILENCE NOTIFICATIONS" } else { "SILENCE NOTIFICATIONS (N/A)" }, more(52), String::new()),
+                    ("BLOCK DISTRACTIONS", None, if ms.more[53 - 26] { "ON >".to_string() } else { "OFF >".to_string() }),
                 ];
                 let rh = u(OPT_ROW);
                 for (n, i) in group_rows(ms.page).map_or(&[][..], |(_, _, rows)| rows).iter().enumerate() {
@@ -1042,7 +1085,7 @@ mod layout_tests {
             }
         }
         // the key that starts the pet
-        let elsewhere: &[usize] = if cfg!(windows) { &[] } else { &[30] };
+        let elsewhere: &[usize] = if cfg!(windows) { &[] } else { &[30, 52, 53] }; // Windows only: the start key, silencing notifications, blocking
         for (i, n) in seen.iter().enumerate() {
             assert_eq!(*n, !(RETIRED.contains(&i) || elsewhere.contains(&i)) as u32, "setting {i}");
         }
@@ -1053,7 +1096,7 @@ mod layout_tests {
         let rows = PETS.iter().map(|p| p.h()).max().unwrap();
         for scale in [0.75f32, 1.0, 1.25, 1.5, 2.0] {
             let u = move |v: i32| (v as f32 * scale).round() as i32;
-            for page in 0..PAGE_GROUP + OPTION_GROUPS.len() as u8 {
+            for page in (0..PAGE_GROUP + OPTION_GROUPS.len() as u8).chain([PAGE_BLOCK, PAGE_BLOCK_SITES]) {
                 // the fullest tab of the fullest pack
                 for (pets, tabs) in [(1, 1), (pack::PER_TAB, pack::MOST_TABS)] {
                     let panel = 2 * (u(3) + u(8)) + u(24) + u(6) + page_height(page, Extra { guide: true, now: true, pets, tabs, packs: true, lines: MOST_LINES }, &u);
@@ -1107,6 +1150,9 @@ mod layout_tests {
         // the settings list, and the two settings that open a page
         reached.extend((GROUP_LISTED..OPTION_GROUPS.len() as u8).map(|g| PAGE_GROUP + g));
         reached.extend([PAGE_POSITION, PAGE_KEYS, PAGE_UPDATE, PAGE_GALLERY, PAGE_BIRTHDAY, PAGE_FACTS]);
+        if cfg!(windows) {
+            assert!(OPTION_GROUPS[GROUP_FOCUS as usize].2.contains(&53), "nothing leads to the block page");
+        }
         for p in 0..PAGE_GROUP + OPTION_GROUPS.len() as u8 {
             assert!(reached.contains(&p), "nothing leads to page {p}");
         }

@@ -161,6 +161,7 @@ pub(crate) const ICON_LAUNCH: [&[u8]; 7] = [b"....XXX", b"...XXXX", b".X.XXXX", 
 pub(crate) const ICON_HAT: [&[u8]; 7] = [b"..XXX..", b"..XXX..", b"..XXX..", b"..XXX..", b"XXXXXXX", b".......", b"......."];
 pub(crate) const ICON_FEED: [&[u8]; 7] = [b"X.X.XX.", b"X.X.XXX", b"XXX.XXX", b".X..XXX", b".X...X.", b".X...X.", b".X...X."];
 pub(crate) const ICON_TRICK: [&[u8]; 7] = [b"...X...", b"...X...", b".XXXXX.", b"XXXXXXX", b".XXXXX.", b".XX.XX.", b"XX...XX"];
+pub(crate) const ICON_BREATHE: [&[u8]; 7] = [b"..XXX..", b".X...X.", b"X..X..X", b"X.XXX.X", b"X..X..X", b".X...X.", b"..XXX.."];
 pub(crate) const ICON_NAP: [&[u8]; 7] = [b"XXXXXXX", b".....X.", b"....X..", b"...X...", b"..X....", b".X.....", b"XXXXXXX"];
 pub(crate) const HEART: [&[u8]; 5] = [b".X.X.", b"XXXXX", b"XXXXX", b".XXX.", b"..X.."];
 pub(crate) const SPARK: [&[u8]; 3] = [b".X.", b"XXX", b".X."];

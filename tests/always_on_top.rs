@@ -341,9 +341,20 @@ fn the_feed_hotkey_makes_the_pet_fetch_and_eat() {
     assert!(wait_for(5, || is_visible(w)));
     std::thread::sleep(Duration::from_millis(800));
     let x0 = window_left(w);
-    hotkey(w, 7); // Ctrl+Alt+E
-    assert!(wait_for(5, || (window_left(w) - x0).abs() > 10), "the pet did not go and get its food");
-    std::thread::sleep(Duration::from_millis(3500));
+    // the food is let go up and to the left of the pet: a test-only key gives the point, so the
+    // user's mouse is never moved and cannot move the food either
+    let mut r = windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    unsafe { GetWindowRect(w, &mut r) };
+    let (x, y) = (r.right - 380, r.bottom - 320);
+    unsafe { PostMessageW(w, WM_HOTKEY, 94, ((y as isize) << 16) | (x as isize & 0xFFFF)) };
+    let id = pet.child.id();
+    let treat = wait_for(2, || find_class(id, "PixelTreatWnd").is_some_and(is_visible));
+    assert!(treat, "no food fell");
+    assert!(wait_for(5, || window_left(w) < x0 - 60), "the pet did not run over to its food");
+    // wait until it is eaten (the food's window goes), however far it had to run for it
+    let eaten = wait_for(15, || !find_class(id, "PixelTreatWnd").is_some_and(is_visible));
+    assert!(eaten, "the food was never eaten");
+    std::thread::sleep(Duration::from_millis(500));
     hotkey(w, 4); // anything that saves the settings
     assert!(wait_for(3, || setting(&pet, "food") > 30.0), "eating did not fill it up: {}", pet.cfg());
 }

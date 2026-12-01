@@ -206,7 +206,26 @@ fn between(p: &[(f32, f32)], t: f32) -> f32 {
     }
 }
 
+/// One move written as a pack has it ("[move name]" and its lines), read on its own: the character
+/// maker plays what it is making before it is kept.
+pub(crate) fn move_of_text(section: &str) -> Result<Move, Why> {
+    let all = sections(&format!("petpack 1\nid = draft\nname = Draft\n\n{section}"))?;
+    let s = all.iter().find(|s| s.kind == "move").ok_or("there is no move")?;
+    read_move(s)
+}
+
 impl Move {
+    /// The points of one of its numbers (`dy`, `arm1`...), if it has them.
+    pub fn points(&self, prop: &str) -> Option<&[(f32, f32)]> {
+        let i = PROPS.iter().position(|p| p.0 == prop)?;
+        self.tracks.iter().find(|(p, _)| *p == i).map(|(_, pts)| &pts[..])
+    }
+
+    /// Its eyes, and from when.
+    pub fn eye_points(&self) -> &[(f32, Eyes)] {
+        &self.eyes
+    }
+
     pub fn travel(&self, t: f32) -> f32 {
         self.speed.map_or(0.0, |(v, a, b)| if (a..b).contains(&t) { v } else { 0.0 })
     }

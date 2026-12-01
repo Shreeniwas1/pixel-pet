@@ -64,19 +64,24 @@ pub(crate) unsafe fn sync(hwnd: HWND) {
     }
 }
 
+/// A running focus round in the calm style: the cards fold into a small time bubble.
+pub(crate) fn calm_round(s: &State) -> bool {
+    s.focus && s.focus_calm && s.pomo_running
+}
+
 /// 50 ms timer: in minimal mode the details only appear while the mouse is over the pet.
 pub(crate) unsafe fn track_hover(hwnd: HWND) {
-    let (minimal, was, r) = {
+    let (folds, was, r) = {
         let s = ST.lock().unwrap();
-        (s.minimal, s.hover, s.hover_rect)
+        (s.minimal || calm_round(&s), s.hover, s.hover_rect)
     };
-    if !minimal && !was {
+    if !folds && !was {
         return;
     }
     let mut p: POINT = zeroed();
     GetCursorPos(&mut p);
     ScreenToClient(hwnd, &mut p);
-    let over = minimal && contains(&r, p.x, p.y);
+    let over = folds && contains(&r, p.x, p.y);
     if over != was {
         ST.lock().unwrap().hover = over;
         InvalidateRect(hwnd, null(), 0);

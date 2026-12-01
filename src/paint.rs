@@ -160,6 +160,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         running: bool,
         done: u32,
         goal: u32,
+        calm: bool, // a running round in the calm style: only a small time bubble
+        breath: Option<(f32, u64, u64)>, // a breathing session: seconds in, seconds left, length
     }
     let fs = {
         let s = ST.lock().unwrap();
@@ -185,6 +187,11 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             running: s.pomo_running,
             done: s.stats.today((local_now().0 / 1440) as u32).0,
             goal: s.stats.goal,
+            calm: presence::calm_round(&s),
+            breath: s.breathe.map(|(began, secs)| {
+                let t = began.elapsed().as_secs_f32();
+                (t, (secs as u64).saturating_sub(t as u64), secs as u64)
+            }),
         }
     };
     let (minimal, hover, pc, pet_size) = {
@@ -195,10 +202,11 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let fact = if ms.open { None } else { fact }; // the hub has the stage
     let u = |v: i32| (v as f32 * scale).round() as i32;
     // the pet: what its body is doing, and the little things flying around it
-    let (g, clip, t, facing, push, parts, meal, hungry_for, resting, trail, hat, carrying) = {
+    let (g, clip, t, posed, facing, parts, meal, hungry_for, resting, trail, hat, carrying) = {
         let s = ST.lock().unwrap();
         let b = &s.body;
-        (geo(&s), b.clip(pose), b.t, b.facing, b.push(), b.parts.clone(), b.meal, b.food, b.mode == Mode::Rest, b.trail.clone(), body::hat(&s), b.carrying)
+        let clip = b.clip(pose);
+        (geo(&s), clip, b.t, body::posed(b, pet, clip), b.facing, b.parts.clone(), b.meal, b.food, b.mode == Mode::Rest, b.trail.clone(), body::hat(&s), b.carrying)
     };
     let scarf = seasons::scarf(ST.lock().unwrap().look);
     let (w, h) = (g.w, g.h);
@@ -218,7 +226,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let (cx, base_y) = g.origin();
     let cy = base_y;
     let (feet_x, feet_y) = g.feet();
-    let mut rig = sample(pet, clip, t, &push);
+    let mut rig = posed;
     rig.hat = hat;
     rig.scarf = scarf;
     if carrying {
@@ -238,6 +246,20 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let b = (b.0 as i32 - wr.left, b.1 as i32 - wr.top);
         draw_way(dc, a, b, *way, pet.build == Build::Wheels, px, w, h);
     }
+    // minimal mode in a focus round: a ring of dots on the floor fills up as the round goes on, so
+    // the time can be seen at a glance without hovering. The back half lies behind the pet.
+    let ring = (minimal && fs.focus && fs.breath.is_none() && !ms.open && fs.total > 0).then(|| {
+        let accent = if !fs.running { theme().dim } else if fs.phase == 0 { TOMATO } else { GREEN };
+        let done = fs.total.saturating_sub(fs.remain) as f32 / fs.total as f32;
+        focus_ring(cw, ap_for(minimal, pet_size), done, accent, &u)
+    });
+    if let Some(r) = &ring {
+        for (dx, dy, c, back) in r {
+            if *back {
+                fill(dc, feet_x + dx, feet_y + dy, ap_for(minimal, pet_size), ap_for(minimal, pet_size), *c);
+            }
+        }
+    }
     let mut art = Surface { px: std::slice::from_raw_parts_mut(dots, (w * h) as usize), w, h };
     GdiFlush();
     let body_art = compose(pet, &rig);
@@ -250,7 +272,12 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
     blit(&mut art, &body_art, pet, &rig, (feet_x as f32, feet_y as f32), px as f32, facing);
 
-    let ap = ((if minimal { 2.0 } else { 3.0 }) * pet_size).round().max(1.0) as i32;
+    let ap = ap_for(minimal, pet_size);
+    for (dx, dy, c, back) in ring.iter().flatten() {
+        if !*back {
+            fill(dc, feet_x + dx, feet_y + dy, ap, ap, *c);
+        }
+    }
     if clip == Clip::Dizzy {
         // stars circling the head
         let (hx, hy) = (feet_x as f32, (feet_y - ch) as f32 - 1.5 * ap as f32);
@@ -275,7 +302,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         }
         sprite(dc, food, bx + 3 * ap, by + 3 * ap, ap, &pet_color);
     }
-    if let Some(m) = meal {
+    if let Some(m) = meal.filter(|m| !m.out) {
         let food = FOODS[m.food].grid;
         let fp = (px * 2 / 3).max(2);
         let (fw, fh) = (food[0].len() as i32 * fp, food.len() as i32 * fp);
@@ -332,7 +359,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let mut hover_rect = pet_rect; // grows with whatever is drawn beside the pet
 
     // --- info bubble beside the pet; hidden in focus mode, while it is moving about, and until hovered in minimal mode ---
-    if !fs.focus && !ms.open && resting && (!minimal || hover) {
+    if !fs.focus && fs.breath.is_none() && !ms.open && resting && (!minimal || hover) {
     let ap = u(3);
     let (row_h, bd, frame) = if minimal { (u(26), u(1).max(1), theme().panel_edge) } else { (u(26), u(3), GREEN) };
     let ai_tokens = { let (on, cache) = { let s = ST.lock().unwrap(); (s.tokens_on, s.cache_on) }; let t = TOK.lock().unwrap(); let n = shown(&t.sum(1), cache); (on && t.found && n > 0).then(|| n) };
@@ -418,8 +445,23 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let mut focus_bubble_y: Option<i32> = None;
     // minimal mode folds the cards into a small clock until hovered; a bubble keeps them folded
     // so its buttons do not jump away from the mouse
-    let cards = fs.focus && !ms.open && (!minimal || (hover && bubble_h == 0));
-    if fs.focus && !ms.open && !cards {
+    // breathing: a small bubble says when to breathe in, hold and breathe out
+    if let Some((t, left, total)) = fs.breath.filter(|_| !ms.open) {
+        let (_, phase) = breath(t);
+        let label = ["BREATHE IN", "HOLD", "BREATHE OUT"][phase as usize];
+        let accent = [UP_BLUE, PINK, GREEN][phase as usize];
+        let x = side_bubble(dc, label, accent, (total - left, total), flipx, (cx, cw, cy), &u);
+        hover_rect = presence::union(hover_rect, x);
+    }
+    let cards = fs.focus && !ms.open && ((!minimal && !fs.calm) || (hover && bubble_h == 0));
+    if fs.focus && fs.breath.is_none() && !ms.open && !cards && fs.calm {
+        // a small speech bubble beside its head: minutes only, seconds in the last one
+        let accent = if fs.phase == 0 { TOMATO } else { GREEN };
+        let text = if fs.remain >= 60 { format!("{} MIN", fs.remain.div_ceil(60)) } else { format!("{}S", fs.remain) };
+        let label = if fs.phase == 0 { text } else { format!("BREAK {text}") };
+        let r = side_bubble(dc, &label, accent, (fs.total.saturating_sub(fs.remain), fs.total), flipx, (cx, cw, cy), &u);
+        hover_rect = presence::union(hover_rect, r);
+    } else if fs.focus && !ms.open && !cards {
         let (pw, ph) = (u(58), u(24));
         let x = if flipx { cx + cw + u(8) } else { cx - u(8) - pw };
         let y = cy + (ch - ph) / 2;
@@ -633,4 +675,73 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let r = ps.rcPaint;
     BitBlt(screen, r.left, r.top, r.right - r.left, r.bottom - r.top, dc, r.left, r.top, SRCCOPY);
     EndPaint(hwnd, &ps);
+}
+
+/// A small speech bubble beside the pet's head, with a thin line along its bottom for how far
+/// something has got. Returns the space it takes.
+/// The size of the little things drawn around the pet.
+fn ap_for(minimal: bool, pet_size: f32) -> i32 {
+    ((if minimal { 2.0 } else { 3.0 }) * pet_size).round().max(1.0) as i32
+}
+
+/// Dots of the focus ring on the floor around a pet `cw` wide: (x and y from its feet, colour,
+/// behind the pet). They fill up clockwise from the back as `done` goes from 0 to 1.
+fn focus_ring(cw: i32, dot: i32, done: f32, accent: u32, u: &dyn Fn(i32) -> i32) -> Vec<(i32, i32, u32, bool)> {
+    const DOTS: usize = 28;
+    let (rx, ry) = ((cw / 2 + u(10)) as f32, u(4).max(dot + 1) as f32);
+    let lit = (done.clamp(0.0, 1.0) * DOTS as f32).round() as usize;
+    (0..DOTS)
+        .map(|i| {
+            // from the back middle, round to the right and the front
+            let a = -std::f32::consts::FRAC_PI_2 + i as f32 / DOTS as f32 * std::f32::consts::TAU;
+            let (x, y) = (rx * a.cos(), ry * a.sin());
+            let c = if i < lit { accent } else { theme().panel_light };
+            (x.round() as i32 - dot / 2, y.round() as i32 - dot / 2, c, y < 0.0)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod ring_tests {
+    use super::*;
+
+    #[test]
+    fn the_focus_ring_fills_with_the_round_and_stays_in_the_window() {
+        let u = |v: i32| v;
+        let empty = focus_ring(40, 2, 0.0, 1, &u);
+        let half = focus_ring(40, 2, 0.5, 1, &u);
+        let full = focus_ring(40, 2, 1.0, 1, &u);
+        let lit = |r: &[(i32, i32, u32, bool)]| r.iter().filter(|d| d.2 == 1).count();
+        assert_eq!((lit(&empty), lit(&half), lit(&full)), (0, 14, 28));
+        // it starts behind the pet and some of it is in front
+        assert!(half[0].3 && full.iter().any(|d| !d.3));
+        // within the room the pet's window has around its feet
+        for d in &full {
+            assert!(d.0.abs() <= 40 / 2 + 10 + 2 && d.1.abs() + 2 <= crate::body::PAD_BOTTOM, "{d:?}");
+        }
+    }
+}
+
+unsafe fn side_bubble(dc: HDC, label: &str, accent: u32, (done, total): (u64, u64), flipx: bool, (cx, cw, cy): (i32, i32, i32), u: &dyn Fn(i32) -> i32) -> RECT {
+    // measured the way the Linux and macOS port can too
+    let wl: Vec<u16> = label.encode_utf16().chain([0]).collect();
+    let mut m = RECT { left: 0, top: 0, right: 10_000, bottom: 100 };
+    DrawTextW(dc, wl.as_ptr(), -1, &mut m, DT_SINGLELINE | DT_CALCRECT);
+    let (pw, ph, b, tail) = (m.right - m.left + u(16), u(22), u(1).max(1), u(6));
+    let x = if flipx { cx + cw + tail } else { cx - tail - pw };
+    let y = cy + u(2);
+    fill(dc, x, y, pw, ph, theme().panel_edge);
+    fill(dc, x + b, y + b, pw - 2 * b, ph - 2 * b, theme().ink);
+    // the tail, in steps, pointing at the pet
+    for i in 0..3 {
+        let len = u(2) * (3 - i);
+        let tx = if flipx { x - len } else { x + pw };
+        fill(dc, tx, y + ph - u(9) + i * u(2), len, u(2), theme().panel_edge);
+    }
+    let got = if total == 0 { 0 } else { ((pw - 4 * b) as u64 * done.min(total) / total) as i32 };
+    fill(dc, x + 2 * b, y + ph - 3 * b, got, b, accent);
+    SetTextColor(dc, accent);
+    let mut r = rc(x, y, pw, ph - b);
+    text_at(dc, label, &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    rc(x - tail, y, pw + 2 * tail, ph)
 }
