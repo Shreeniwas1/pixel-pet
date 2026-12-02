@@ -133,6 +133,7 @@ pub(crate) struct Body {
     pub bumped: f32, // seconds until it can bump into it again
     pub ride: Option<web::Ride>,
     pub gift: Gift, // of the pet that is shown
+    pub hover: bool, // it hovers (a UFO, a ghost): it does not fall, it comes down
     pub save: Option<Save>, // from the fall it is in
     pub leg: Option<((f32, f32), f32)>, // where this leg of the journey began, and how long ago
     pub perches: Vec<Perch>,
@@ -208,6 +209,7 @@ impl Body {
             bumped: 0.0,
             ride: None,
             gift: Gift::None,
+            hover: false,
             save: None,
             leg: None,
             perches: Vec::new(),
@@ -229,12 +231,19 @@ impl Body {
                 (Some(_), Gift::Leap) => Clip::Brace,
                 (Some(_), Gift::Warp) => Clip::Warping,
                 (Some(_), _) => Clip::Dangling,
+                _ if self.hover => Clip::Hovering,
+                _ if self.gift == Gift::Float => Clip::Floating,
                 _ => if self.glide { Clip::Glide } else { Clip::Fall },
             },
             (Mode::Web, _) => self.ride.map_or(Clip::Fall, |r| web::clip_of(r.stage)),
             (Mode::Route, _) => match self.route.first().map(|l| l.way) {
                 Some(Way::Ladder) => Clip::Climb,
-                Some(Way::Float) => if self.gift == Gift::Fly { Clip::Flying } else { Clip::Run },
+                Some(Way::Float) => match self.gift {
+                    Gift::Fly => Clip::Flying,
+                    Gift::Float => Clip::Floating,
+                    _ if self.hover => Clip::Hovering,
+                    _ => Clip::Run,
+                },
                 Some(Way::Leap) => Clip::Vault,
                 Some(Way::Warp) => Clip::Warping,
                 Some(Way::Reel) => if self.route[0].to.1 < self.feet.1 { Clip::Zipping } else { Clip::Dangling },
@@ -264,6 +273,8 @@ impl Body {
                 55.0 * (d.0 / (d.0 + d.1 + 1.0)).min(1.0)
             }
             _ if self.mode == Mode::Air && self.save.is_some() => (self.vel.0 * self.facing as f32 * 0.06).clamp(-30.0, 45.0),
+            // a hovering pet leans into where it goes
+            _ if self.hover && (self.mode == Mode::Air || self.mode == Mode::Route) => (self.vel.0 * self.facing as f32 * 0.05).clamp(-18.0, 18.0),
             _ => 0.0,
         }
     }
@@ -328,6 +339,28 @@ pub(crate) struct Flight {
     pub y: f32, // feet
     pub vx: f32,
     pub vy: f32,
+}
+
+/// A pet that hovers (a UFO, a ghost) or floats (the astronaut) in the air: how its flight changes
+/// this moment, and how much of the gravity is left. None: it falls like anyone else.
+pub(crate) fn drift(f: &mut Flight, hover: bool, gift: Gift, dt: f32, scale: f32) -> Option<f32> {
+    let towards = |v: f32, goal: f32, rate: f32| v + (goal - v) * (1.0 - (-rate * dt).exp());
+    if hover {
+        // its thrusters: a throw dies away, and it settles down at its own pace
+        f.vx = towards(f.vx, 0.0, 2.2);
+        if f.vy < 0.0 {
+            return Some(0.55); // thrown up, it rises and slows
+        }
+        f.vy = towards(f.vy, 120.0 * scale, 2.5);
+        Some(0.0)
+    } else if gift == Gift::Float {
+        // weightless: a throw carries it a long way, and it sinks slowly
+        f.vx = towards(f.vx, 0.0, 0.35);
+        f.vy = f.vy.min(140.0 * scale);
+        Some(0.22)
+    } else {
+        None
+    }
 }
 
 /// Advance a thrown pet by `dt`. Returns the landing speed once it comes to rest on the floor.
@@ -1558,6 +1591,7 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
         let scale = pet_scale(s);
         let g0 = geo(s);
         s.body.gift = pet.gear.gift;
+        s.body.hover = pet.build == Build::Hover;
         if s.body.mode != Mode::Air {
             s.body.save = None;
         }
@@ -1949,6 +1983,10 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
                 }
                 let mut pull = 1.0;
                 let mut warped = false;
+                // a pet that hovers or floats does not fall: it slows, and comes down gently
+                if let Some(p) = drift(&mut f, b.hover, b.gift, dt, scale) {
+                    pull = p;
+                }
                 if let Some(mut sv) = b.save {
                     sv.t += dt;
                     pull = rescue::steer(b.gift, &sv, &mut f, dt, scale);
@@ -1981,8 +2019,14 @@ pub(crate) unsafe fn step(hwnd: HWND) -> f32 {
                         end = Some(before);
                     }
                 }
-                b.spin = (b.spin + b.vel.0 * 0.35 * dt).clamp(-1440.0, 1440.0);
-                if before > 520.0 && f.vy < 0.0 {
+                b.spin = if b.hover {
+                    0.0 // stays level
+                } else if b.gift == Gift::Float {
+                    b.spin + (40.0 + b.vel.0.abs() * 0.12) * dt * if b.vel.0 < 0.0 { -1.0 } else { 1.0 } // turns slowly head over heels
+                } else {
+                    (b.spin + b.vel.0 * 0.35 * dt).clamp(-1440.0, 1440.0)
+                };
+                if before > 520.0 && f.vy < 0.0 && !b.hover && b.gift != Gift::Float {
                     for i in 0..4 {
                         b.puff(Bit::Dust, f.x + (i as f32 - 1.5) * half * 0.5, f.y - 3.0, (i as f32 - 1.5) * 50.0, -20.0, 0.0, 0.4, rgb(0xb8, 0xb6, 0xc4));
                     }
@@ -2327,6 +2371,37 @@ mod tests {
                 assert!(speed <= 520.0 && n < 400, "took {n} steps");
             }
         }
+    }
+
+    /// Throw a pet that hovers or floats: (seconds to land, landing speed).
+    fn drift_throw(hover: bool, gift: Gift, vx: f32, vy: f32) -> (f32, f32) {
+        let mut f = Flight { x: 900.0, y: 400.0, vx, vy };
+        for n in 0..20000 {
+            let g = drift(&mut f, hover, gift, 0.033, 1.0).unwrap_or(1.0);
+            if let Some(v) = fly(&mut f, 0.033, GRAVITY * g, &AREA, 48.0, 110.0) {
+                return (n as f32 * 0.033, v);
+            }
+            assert!(f.x >= 48.0 && f.x <= 1920.0 - 48.0 && f.y <= 1040.0);
+        }
+        panic!("never landed");
+    }
+
+    #[test]
+    fn a_ufo_does_not_fall_and_an_astronaut_floats() {
+        // let go from the same height: a cat drops, a UFO settles, an astronaut drifts
+        let cat = throw(900.0, 400.0, 0.0, 0.0).2 as f32 * 0.033;
+        let (ufo, _) = drift_throw(true, Gift::None, 0.0, 0.0);
+        let (astronaut, _) = drift_throw(false, Gift::Float, 0.0, 0.0);
+        assert!(ufo > cat * 3.0 && astronaut > cat * 3.0, "cat {cat}s, UFO {ufo}s, astronaut {astronaut}s");
+        // and however hard they are thrown, they land gently, and they do come down
+        for (vx, vy) in [(0.0, 0.0), (2400.0, -2400.0), (-900.0, 2400.0), (0.0, -2400.0)] {
+            let (hover_t, hover_v) = drift_throw(true, Gift::None, vx, vy);
+            let (float_t, float_v) = drift_throw(false, Gift::Float, vx, vy);
+            assert!(hover_v <= 160.0, "the UFO landed at {hover_v} (thrown {vx},{vy})");
+            assert!(float_v <= 220.0, "the astronaut landed at {float_v} (thrown {vx},{vy})");
+            assert!(hover_t < 30.0 && float_t < 30.0, "they come down: {hover_t}s, {float_t}s");
+        }
+        assert!(drift(&mut Flight { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0 }, false, Gift::None, 0.033, 1.0).is_none(), "a cat just falls");
     }
 
     #[test]

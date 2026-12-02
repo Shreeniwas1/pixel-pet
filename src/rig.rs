@@ -650,6 +650,24 @@ mod tests {
     }
 
     #[test]
+    fn the_new_ways_of_moving_stay_inside_the_picture() {
+        use crate::anim::{gait, Gait};
+        for pet in OURS.iter() {
+            for clip in [Clip::Walk, Clip::Run, Clip::Hovering, Clip::Floating] {
+                for i in 0..14 {
+                    let t = i as f32 * 0.11;
+                    let r = sample(pet, clip, t, &Push { tilt: 15.0, spin: 120.0, ..Push::NONE });
+                    let (x0, y0, x1, y1) = bounds(&compose(pet, &r));
+                    assert!(x0 > 0 && y0 > 0 && x1 < W - 1 && y1 < H - 1, "{} {clip:?} at {t}", pet.name);
+                }
+            }
+        }
+        let of = |name: &str| gait(OURS.iter().find(|p| p.name == name).unwrap());
+        assert_eq!((of("Penguin"), of("Bunny"), of("Frog"), of("Mochi"), of("Cat")), (Gait::Waddle, Gait::Hop, Gait::Hop, Gait::Bounce, Gait::Plain));
+        assert_eq!((of("UFO"), of("Super Car")), (Gait::Plain, Gait::Plain), "hovering and wheels keep their own");
+    }
+
+    #[test]
     fn every_hat_fits_on_every_pet() {
         for pet in PETS.iter() {
             for hat in (1..wardrobe::HATS.len()).chain(wardrobe::FIRST_EXTRA..wardrobe::FIRST_EXTRA + wardrobe::EXTRA.len()) {
@@ -783,6 +801,9 @@ mod tests {
         save("seasons", &px, 1600, 550);
         let gifts = [Clip::Flying, Clip::Vault, Clip::Brace, Clip::Dangling, Clip::Warping, Clip::SuperLand];
         sheet("gifts", (16..PETS.len()).flat_map(|p| gifts.into_iter().flat_map(move |c| [(p, c, 0.12), (p, c, 0.3)])).collect(), 12);
+        // in the air: the UFO and the ghost hover, the astronaut floats, the cat falls
+        let air = [13usize, 8, 10, 0].into_iter().flat_map(|p| [(Clip::Hovering, 0.2), (Clip::Hovering, 1.1), (Clip::Floating, 0.3), (Clip::Floating, 1.4), (Clip::Fall, 0.3), (Clip::Fall, 0.5)].map(|(c, t)| (p, c, t))).collect();
+        sheet("air", air, 6);
         let fresh = [Clip::Groove, Clip::Headbang, Clip::Disco, Clip::Climb, Clip::Glide];
         sheet("fresh", [0usize, 3, 4, 13].into_iter().flat_map(|p| fresh.into_iter().flat_map(move |c| [(p, c, 0.3), (p, c, 0.75)])).collect(), 10);
     }

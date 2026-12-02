@@ -14,6 +14,7 @@ pub(crate) enum Gift {
     Cable,
     Limb,
     Warp,  // is suddenly somewhere else
+    Float, // weightless: drifts down slowly, and floats where others take ladders
 }
 
 impl Gift {
@@ -26,7 +27,7 @@ impl Gift {
     pub fn way(self) -> Option<Way> {
         match self {
             Gift::None => None,
-            Gift::Fly => Some(Way::Float),
+            Gift::Fly | Gift::Float => Some(Way::Float),
             Gift::Leap => Some(Way::Leap),
             Gift::Warp => Some(Way::Warp),
             _ => Some(Way::Reel),
@@ -48,14 +49,14 @@ const SHOOT: f32 = 0.15;
 
 /// Is this fall worth saving itself from?
 pub(crate) fn needed(gift: Gift, vy: f32, height: f32, tall: f32, scale: f32) -> bool {
-    gift != Gift::None && vy > 380.0 * scale && height > tall * 1.2
+    !matches!(gift, Gift::None | Gift::Float) && vy > 380.0 * scale && height > tall * 1.2
 }
 
 /// Change the speed of a fall; what is left is how much of the gravity still applies.
 pub(crate) fn steer(gift: Gift, s: &Save, f: &mut Flight, dt: f32, scale: f32) -> f32 {
     let towards = |v: f32, goal: f32, rate: f32| v + (goal - v) * (1.0 - (-rate * dt).exp());
     match gift {
-        Gift::None => 1.0,
+        Gift::None | Gift::Float => 1.0,
         // ready for it
         Gift::Leap => {
             f.vx = towards(f.vx, 0.0, 0.6);
@@ -173,10 +174,15 @@ mod tests {
     }
 
     #[test]
-    fn the_first_pets_have_no_gift_and_some_of_the_others_do() {
+    fn the_first_pets_have_no_powers_and_some_of_the_others_do() {
         for (i, p) in PETS.iter().enumerate() {
-            assert!(i >= OURS.len() || p.gear.gift == Gift::None, "{}", p.name);
+            // the astronaut floats: not a power, just how it is up there
+            let float = p.name == "Astronaut" && p.gear.gift == Gift::Float;
+            assert!(i >= OURS.len() || p.gear.gift == Gift::None || float, "{}", p.name);
         }
+        assert!(PETS.iter().any(|p| p.name == "Astronaut" && p.gear.gift == Gift::Float), "the astronaut floats");
+        assert_eq!(Gift::Float.way(), Some(Way::Float));
+        assert!(!needed(Gift::Float, 2000.0, 900.0, 100.0, 1.0), "a floater never needs saving");
         for g in [Gift::Fly, Gift::Leap, Gift::Cable, Gift::Limb, Gift::Warp] {
             assert!(PETS.iter().any(|p| p.gear.gift == g), "nobody has {g:?}");
         }

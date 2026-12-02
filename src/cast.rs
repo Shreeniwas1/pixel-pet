@@ -456,7 +456,7 @@ pub(crate) static OURS: [Pet; 16] = [
         legs: legs(2.5, 2, b'i', b'V'),
         arms: arms(3, b'i', b'R'),
         tail: None,
-        gear: NO_GEAR,
+        gear: Gear { gift: Gift::Float, ..NO_GEAR },
         mouth: (0.0, 8),
         voice: 3,
         says: &[],
