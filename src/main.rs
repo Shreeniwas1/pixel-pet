@@ -73,6 +73,7 @@ mod tokens;
 mod todowin;
 mod tools;
 mod tray;
+mod tutorial;
 mod treat;
 mod update;
 mod wardrobe;
@@ -212,6 +213,7 @@ fn main() {
         ball::register(hinst);
         treat::register(hinst);
         arcade::register(hinst);
+        tutorial::register(hinst);
         #[cfg(windows)]
         block::register(hinst);
         web::register(hinst);

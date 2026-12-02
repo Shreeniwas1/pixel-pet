@@ -68,6 +68,7 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
     // asked to show itself while it was hiding: it stays out until it is hidden again
     let full = wait > 0 && !ST.lock().unwrap().shown_anyway;
     let mut close_hub = false;
+    let open_tour: bool;
     {
         let mut s = ST.lock().unwrap();
         if busy && !why.is_empty() {
@@ -376,20 +377,11 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
             }
         }
 
-        // first-run tour: a few friendly bubbles, one after another
-        let can_speak = s.alert.is_none() && !full && !s.hidden && s.msg_left == 0 && !s.menu;
-        let (mut step, mut wait) = (s.intro, s.intro_wait);
-        let said = intro::advance(&mut step, &mut wait, can_speak);
+        // first run (or Replay intro): the welcome tour, once nothing else is going on
+        let can_show = s.alert.is_none() && !full && !s.hidden && !s.menu && !friend::is_friend() && !tutorial::is_open();
+        let mut wait = s.intro_wait;
+        open_tour = intro::due(s.intro, &mut wait, can_show);
         s.intro_wait = wait;
-        if let Some(i) = said {
-            say_text(&mut s, intro::STEPS[i], intro::STEP_TICKS);
-        }
-        if step != s.intro {
-            s.intro = step;
-            if step == intro::DONE {
-                save_cfg(&s); // remember the tour is over, even if the app is closed right now
-            }
-        }
 
         // facts
         if s.fact_left > 0 {
@@ -444,6 +436,9 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
             save_usage(&s);
             save_stats(&s); // the end of the day moves on all the time
         }
+    }
+    if open_tour {
+        tutorial::open();
     }
     if close_hub {
         reanchor(hwnd, close_menu);

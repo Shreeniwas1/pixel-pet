@@ -149,6 +149,11 @@ static INPUT: Mutex<Input> = Mutex::new(Input { mouse_moved: None, click: None, 
 static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 static HOVER: AtomicIsize = AtomicIsize::new(-1);
 
+/// Is the games window open?
+pub(crate) fn is_open() -> bool {
+    WND.load(Relaxed) != 0
+}
+
 /// Experience a game may still give today, out of DAILY_XP.
 pub(crate) fn left_today(earned: (u32, u32), day: u32) -> u32 {
     DAILY_XP.saturating_sub(if earned.0 == day { earned.1 } else { 0 })
@@ -156,12 +161,18 @@ pub(crate) fn left_today(earned: (u32, u32), day: u32) -> u32 {
 
 /// The pet, drawn standing on (x, y) in layout units, in a pose of its clip.
 pub(crate) unsafe fn pet_at(dc: HDC, z: f32, pet: &Pet, clip: Clip, t: f32, facing: i32, feet: (f32, f32)) {
+    pet_sized(dc, z, pet, clip, t, facing, feet, CELL);
+}
+
+/// The same, with each cell of the pet `cell` layout units big.
+pub(crate) unsafe fn pet_sized(dc: HDC, z: f32, pet: &Pet, clip: Clip, t: f32, facing: i32, feet: (f32, f32), cell: f32) {
     let k = |v: f32| (v * z).round() as i32;
     let rig = sample(pet, clip, t, &Push::NONE);
-    let (bw, bh) = (k(120.0), k(110.0));
+    let grow = cell / CELL;
+    let (bw, bh) = (k(120.0 * grow), k(110.0 * grow));
     const NONE: u32 = 0x00fe_01fe; // a colour no pet has: what is not the pet
     let mut px = vec![NONE; (bw * bh) as usize];
-    blit(&mut Surface { px: &mut px, w: bw, h: bh }, &compose(pet, &rig), pet, &rig, (bw as f32 / 2.0, bh as f32 - k(2.0) as f32), CELL * z, facing);
+    blit(&mut Surface { px: &mut px, w: bw, h: bh }, &compose(pet, &rig), pet, &rig, (bw as f32 / 2.0, bh as f32 - k(2.0) as f32), cell * z, facing);
     let (ox, oy) = (k(feet.0) - bw / 2, k(feet.1) - bh + k(2.0));
     let swap = |c: u32| (c & 0xff) << 16 | (c & 0xff00) | (c >> 16 & 0xff);
     for y in 0..bh {
