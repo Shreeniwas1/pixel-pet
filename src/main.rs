@@ -3,6 +3,7 @@
 #![windows_subsystem = "windows"]
 
 mod anim;
+mod arcade;
 mod art;
 mod autostart;
 mod ball;
@@ -15,6 +16,7 @@ mod calendar;
 mod disks;
 mod downloads;
 mod care;
+mod catch;
 mod cast;
 mod clips;
 mod food;
@@ -40,8 +42,10 @@ mod net;
 mod opencode;
 mod pack;
 mod paint;
+mod pairs;
 mod perch;
 mod petwnd;
+mod photo;
 mod place;
 #[cfg(not(windows))]
 mod port;
@@ -51,6 +55,7 @@ mod presence;
 mod rescue;
 mod rig;
 mod round;
+mod runner;
 mod rules;
 mod screentime;
 mod seasons;
@@ -68,10 +73,12 @@ mod tokens;
 mod todowin;
 mod tools;
 mod tray;
+mod tutorial;
 mod treat;
 mod update;
 mod wardrobe;
 mod web;
+mod whack;
 mod world;
 
 use prelude::*;
@@ -205,6 +212,8 @@ fn main() {
         tools::register(hinst);
         ball::register(hinst);
         treat::register(hinst);
+        arcade::register(hinst);
+        tutorial::register(hinst);
         #[cfg(windows)]
         block::register(hinst);
         web::register(hinst);

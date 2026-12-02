@@ -1,6 +1,6 @@
 [package]
 name = "pixel-pet"
-version = "1.0.5"
+version = "1.0.6"
 edition = "2021"
 license = "GPL-3.0-or-later"
 authors = ["Shreeniwas", "Veer Pratap Singh"]
@@ -14,6 +14,7 @@ features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_GdiPlus",
     "Win32_Media_Audio",
     "Win32_NetworkManagement_IpHelper",
     "Win32_Security_Cryptography",
@@ -35,6 +36,8 @@ features = [
 ]
 
 [target.'cfg(not(windows))'.dependencies]
+# a photo made into a character in the maker (Windows reads pictures itself, with GDI+)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif"] }
 fontdue = "0.9"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]

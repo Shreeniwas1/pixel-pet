@@ -32,6 +32,12 @@ pub(crate) const CLOSE: usize = 8;
 /// The chosen key of every action, in the order of `ACTIONS`; 0 = none.
 pub(crate) type Keys = [u8; ACTIONS.len()];
 
+/// The keys as they come, before anyone picks others.
+#[cfg(test)]
+pub(crate) fn defaults() -> Keys {
+    std::array::from_fn(|i| ACTIONS[i].key)
+}
+
 pub(crate) const DEFAULT: Keys = {
     let mut k = [0; ACTIONS.len()];
     let mut i = 0;
@@ -135,10 +141,9 @@ mod tests {
         assert_eq!(named_for("Ctrl+Alt+P or my tray icon", true), "Ctrl+Opt+P or my menu bar icon");
         assert_eq!(named_for("CTL+ALT+K", true), "CTL+OPT+K");
         assert_eq!(named_for("Ctrl+Alt+P", false), "Ctrl+Alt+P");
-        for step in crate::intro::STEPS {
-            let t = named_for(step, true);
+        for p in crate::tutorial::pages() {
+            let t = named_for(&crate::tutorial::words(p.text, &defaults()), true);
             assert!(!t.to_lowercase().contains("alt+"), "{t}");
-            assert!(t.chars().count() <= 90, "too long for its bubble: {t}");
         }
     }
 

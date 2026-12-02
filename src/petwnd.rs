@@ -45,6 +45,7 @@ pub(crate) unsafe fn handle_click(hwnd: HWND, x: i32, y: i32) {
                 pomo_advance(&mut s, false);
             }
             FAct::Exit => reanchor(hwnd, |s| s.focus = false),
+            FAct::Play => arcade::open(None),
             FAct::Task(id) => {
                 {
                     let mut s = ST.lock().unwrap();
@@ -669,9 +670,9 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
             open_code(hwnd);
         }
         MAct::Hide => toggle_hidden(hwnd),
-        MAct::Trick => {
+        MAct::Games => {
             reanchor(hwnd, close_menu);
-            body::perform(&mut ST.lock().unwrap());
+            arcade::open(None);
         }
         MAct::Quit => {
             DestroyWindow(hwnd);
@@ -808,6 +809,7 @@ pub(crate) unsafe fn menu_action(hwnd: HWND, a: MAct) {
                 44 => s.quiet_meetings = !s.quiet_meetings,
                 47 => s.nudge_on = !s.nudge_on,
                 52 => s.hush_on = !s.hush_on,
+                54 => s.game_on = !s.game_on,
                 51 => s.breathe_len = (s.breathe_len + 1) % BREATHE_MINS.len(),
                 50 => s.focus_calm = !s.focus_calm,
                 49 => {
@@ -947,6 +949,8 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 11 => open_code(hwnd),
                 12 => clips::show(),
                 95 if std::env::var_os("PIXEL_PET_TEST").is_some() => maker::show(),
+                91 if std::env::var_os("PIXEL_PET_TEST").is_some() => arcade::open(None),
+                90 if std::env::var_os("PIXEL_PET_TEST").is_some() => arcade::open(Some(lp as usize % arcade::GAMES.len())),
                 93 if std::env::var_os("PIXEL_PET_TEST").is_some() => {
                     // the hub open at a page the test gives (low byte), and a wardrobe tab (next byte)
                     let (page, tab) = ((lp & 0xFF) as u8, ((lp >> 8) & 0xFF) as u8);

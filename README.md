@@ -25,8 +25,14 @@ Free and open source. One small program, no installer, no account, no telemetry.
 
 </div>
 
-## New in 1.0.5
+## New in 1.0.6
 
+- **A welcome tour.** On first run a short guided tour shows you around, page by page, and has you try the main
+  things for real (open the hub, add a task, start focus). Replay it any time from Settings.
+- **Games.** Catch, Runner, Memory and Whack-a-Bug, from the hub or the PLAY button in a break. No clock: each goes
+  on, faster and faster, until your last heart is gone, and keeps your top five scores. Up to 30 XP a day.
+- **A character from a photo.** In the character maker, PHOTO turns a picture of your pet (or you) into a pixel
+  character you can touch up, give moves and keep.
 - **Levels all the way to 100.** Something new comes at least every six levels: ten new hats (pirate, chef, grad
   cap, knight, antenna, dragon horns, jester, star, phoenix and a legend crown at 100), eight new things for the
   pet's room, trails that follow it as it walks (sparkles, hearts, notes, rainbow, gold stars) and a title every ten
@@ -34,6 +40,12 @@ Free and open source. One small program, no installer, no account, no telemetry.
 - **A history page in Stats.** A heatmap of thirteen weeks of focus, this week against last week, your records, and
   when your day starts and ends. The mouse counts as well as the keyboard, and so does a film playing.
 - **AI tokens in Stats without the bubble.** The Stats window always shows them; the option only switches the bubble.
+- **Pets that move like themselves.** The UFO and the ghost hover: thrown or dropped they stay level and settle
+  down gently instead of tumbling. The astronaut floats in low gravity, turning slowly like on a spacewalk. The
+  penguin waddles, the bunny and the frog hop, and Mochi squishes and springs as it goes.
+
+## New in 1.0.5
+
 - **Throws come down smoothly.** The pet no longer jumps partway down after you throw it.
 - **Food is never lost in mid-air.** Food given while the pet is flying is served once it lands, and food beside
   the pet stays where it was when you throw the pet.
@@ -116,6 +128,7 @@ Free and open source. One small program, no installer, no account, no telemetry.
 - **Hands on.** Stroke it, pull it until it stretches, pick it up and throw it. A click opens the hub; set left click to hit and it goes dizzy.
 - **Feed it.** Pizza and coffee for people, fish for the cat, fuel and nitro for the car. Coffee and nitro make it run.
 - **Plays with you.** Throw the ball and it fetches. Give it a friend and they visit, dance and chase each other.
+  Four short games (Catch, Runner, Memory, Whack-a-Bug) give it XP as you play.
 - **Gets about.** Walks on your windows if you let it, and to your other monitors: across, up stairs or a ladder,
   or down under an umbrella. Heroes fly, leap, swing or step through a portal instead.
 - **Dances to your music.** On Windows it reads the loudness meters (never the sound itself) and moves on the beat.
@@ -131,7 +144,8 @@ Free and open source. One small program, no installer, no account, no telemetry.
 
 - **Forty characters.** Sixteen pets (Cat, Dog, Mochi, Agent, Super Car, Robot, Penguin, Dino, Ghost, Ninja,
   Astronaut, Bunny, Frog, UFO, Coder, Truck) and twenty-four heroes and villains of our own, each with powers.
-- **Character maker.** Draw a pet, choose its power, tricks, voice and a move of its own, then keep it or export it.
+- **Character maker.** Draw a pet, or start from a photo, choose its power, tricks, voice and a move of its own,
+  then keep it or export it.
 - **Character packs.** Get more from the gallery or import a `.petpack` file. A pack is a text file you can
   write yourself: [how to](docs/PACKS.md).
 - **Quick tools.** A calculator, five pages of notes, clipboard history (off until you switch it on), VS Code, and a
@@ -186,6 +200,20 @@ shortcuts say Alt, a Mac has **Option**.
 - Windows only for now: blocking distractions, silencing notifications, and OpenCode's tokens.
 
 </details>
+
+## Getting started
+
+The first time it runs, a welcome tour shows you around. The short version:
+
+1. **Click the pet** to open its hub. Everything is in there: PET, LOOKS, WORK, TOOLS, SHOW and SETTINGS.
+2. **Add a task** with Ctrl+Alt+T and type like you talk: `call mom tomorrow 5pm`. It reminds you on time.
+3. **Focus** with Ctrl+Alt+F: a pomodoro timer with your tasks beside it. The pet reads quietly while you work.
+4. **Look after it.** Feed it (Ctrl+Alt+E drops food at your mouse), water its garden, play its games. It all earns
+   XP, and levels bring hats, things for its room and trails.
+5. **See how you did** with Ctrl+Alt+S, and make it yours under LOOKS: forty characters, five themes, or your own.
+
+Too much pet? Ctrl+Alt+M makes it small and quiet, Ctrl+Alt+H hides it. The tour is under **Settings > Keys and
+startup > Replay intro**. On a Mac, Ctrl+Alt is Ctrl+Opt.
 
 ## Hotkeys
 

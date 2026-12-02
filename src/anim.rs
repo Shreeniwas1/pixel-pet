@@ -125,6 +125,9 @@ pub(crate) enum Clip {
     // between monitors
     Climb,
     Glide,
+    // in the air without falling: a pet that hovers (UFO, ghost), and one that floats (astronaut)
+    Hovering,
+    Floating,
 }
 
 /// Small acts for anything with arms and legs, and for the machines.
@@ -162,6 +165,7 @@ impl Clip {
             Clip::Stand | Clip::Sleep | Clip::Cheer | Clip::Love | Clip::Stretch | Clip::Tired | Clip::Sad => return None,
             Clip::Walk | Clip::Run | Clip::Pull | Clip::Held | Clip::Fall | Clip::Climb | Clip::Glide | Clip::Swinging | Clip::Zipping | Clip::Hanging => return None,
             Clip::Flying | Clip::Vault | Clip::Brace | Clip::Dangling | Clip::Warping => return None,
+            Clip::Hovering | Clip::Floating => return None,
             Clip::SuperLand => 1.1,
             Clip::Type => 6.0,
             Clip::Read | Clip::Meditate => READ_LEN,
@@ -477,6 +481,27 @@ fn weight_shift(t: f32) -> f32 {
 }
 
 /// The body of `pet` at second `t` of `clip`.
+/// How a pet gets along on the ground, if not like most: only some of the built-in pets.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Gait {
+    Plain,
+    Waddle, // the penguin
+    Hop,    // the bunny and the frog
+    Bounce, // Mochi, a soft round body
+}
+
+pub(crate) fn gait(pet: &Pet) -> Gait {
+    if pet.build != Build::Legs {
+        return Gait::Plain;
+    }
+    match pet.name {
+        "Penguin" => Gait::Waddle,
+        "Bunny" | "Frog" => Gait::Hop,
+        "Mochi" => Gait::Bounce,
+        _ => Gait::Plain,
+    }
+}
+
 pub(crate) fn sample(pet: &Pet, clip: Clip, t: f32, p: &Push) -> Rig {
     let mut r = Rig::REST;
     let len = clip.secs().unwrap_or(1.0);
@@ -581,6 +606,44 @@ pub(crate) fn sample(pet: &Pet, clip: Clip, t: f32, p: &Push) -> Rig {
             if pet.build == Build::Hover {
                 r.rot = if run { 14.0 } else { 7.0 };
                 r.shear = 0.0;
+                r.dy += 0.6 * osc(t, 1.6); // drifting, not stepping
+                if pet.machine() {
+                    r.fx = Fx::Jets(0.6 + 0.4 * osc(t, 11.0)); // thrusters on as it goes
+                }
+            }
+            // some of the pets go their own way
+            match gait(pet) {
+                Gait::Waddle => {
+                    // short steps, rocking from foot to foot
+                    r.legs = [(s * step * 0.5, (c * 0.8).max(0.0)), (-s * step * 0.5, (-c * 0.8).max(0.0))];
+                    r.rot = s * if run { 11.0 } else { 9.0 };
+                    r.shear = 0.0;
+                    r.dy = 0.25 * s.abs();
+                    r.arms = [30.0 + 18.0 * s, 30.0 - 18.0 * s]; // flippers out for balance
+                }
+                Gait::Hop => {
+                    // both feet together, a hop at a time
+                    let f = (t * if run { 2.6 } else { 1.7 }).fract();
+                    let up = if f < 0.65 { (f / 0.65 * std::f32::consts::PI).sin() } else { 0.0 };
+                    r.dy = up * if run { 3.6 } else { 2.6 };
+                    r.legs = [(-0.6 * up, 0.9 * up), (0.6 * up, 0.9 * up)];
+                    r.sy = 1.0;
+                    r.squash(if f < 0.65 { 1.0 + 0.1 * up } else { 0.86 + 0.14 * ((f - 0.65) / 0.35) });
+                    r.rot = -6.0 * up;
+                    r.arms = [25.0 + 40.0 * up; 2];
+                    r.head = (0.0, 0.0);
+                }
+                Gait::Bounce => {
+                    // a soft round body: squishes down and springs up as it goes
+                    let f = (t * if run { 3.0 } else { 2.0 }).fract();
+                    let up = (f * std::f32::consts::PI).sin();
+                    r.dy = up * 1.8;
+                    r.sy = 1.0;
+                    r.squash(0.88 + 0.2 * up);
+                    r.rot = 4.0 * (f * std::f32::consts::TAU).sin();
+                    r.shear = 0.0;
+                }
+                Gait::Plain => {}
             }
         }
         Clip::Pull => {
@@ -1045,6 +1108,35 @@ pub(crate) fn sample(pet: &Pet, clip: Clip, t: f32, p: &Push) -> Rig {
             r.legs = [(-0.2, 0.5 + 0.5 * s), (0.2, 0.5 - 0.5 * s)];
             r.rot = 2.5 * s;
             r.look = 0.0;
+        }
+        Clip::Hovering => {
+            // level, leaning a little into where it goes, bobbing on its thrusters; a moment of
+            // surprise when it is let go, then calm
+            let e = (t / 0.3).min(1.0);
+            r.pivot = 0.5;
+            r.rot = p.tilt * e;
+            r.dy += 1.1 * osc(t, 1.3) + 0.6 * osc(t, 0.37);
+            r.sy = 1.0 + 0.03 * osc(t, 2.6);
+            r.arms = [55.0 + 12.0 * osc(t, 1.1), 55.0 - 12.0 * osc(t, 1.1)];
+            r.legs = [(-0.4, 0.3 + 0.2 * osc(t, 1.4)), (0.4, 0.3 - 0.2 * osc(t, 1.4))];
+            r.eyes = if t < 0.45 { Eyes::Wide } else { Eyes::Open };
+            r.look = (p.tilt / 18.0).clamp(-1.0, 1.0);
+            r.tail = osc(t, 1.2);
+            if pet.machine() {
+                r.fx = Fx::Jets(0.7 + 0.3 * osc(t, 9.0)); // its thrusters
+            }
+        }
+        Clip::Floating => {
+            // weightless: arms and legs out like a spacewalk, turning slowly head over heels
+            r.pivot = 0.5;
+            r.rot = p.spin;
+            r.dy += 0.6 * osc(t, 0.5);
+            r.arms = [70.0 + 25.0 * osc(t, 0.45), 115.0 - 25.0 * osc(t, 0.45)];
+            r.legs = [(-1.1 + 0.4 * osc(t, 0.38), 0.5), (1.1 - 0.4 * osc(t, 0.38), 0.2 + 0.2 * osc(t, 0.5))];
+            r.eyes = if t < 0.4 { Eyes::Wide } else { Eyes::Happy };
+            r.mouth = 0.25;
+            r.look = osc(t, 0.2) * 0.6;
+            r.tail = osc(t, 0.6);
         }
         Clip::Glide => {
             r.rot = 7.0 * osc(t, 0.35);
