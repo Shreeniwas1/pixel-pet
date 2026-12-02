@@ -41,6 +41,9 @@ pub(crate) struct State {
     pub watch: Watch,
     pub nudge: nudge::Nudge,
     pub focus_calm: bool,       // focus rounds: the pet reads and a small bubble keeps time
+    pub game_on: bool,          // a game is offered in breaks, on the focus card (arcade)
+    pub game_bests: [u32; 4],   // the best score at each game (arcade::GAMES)
+    pub game_xp: (u32, u32),    // (day, experience games gave that day), for arcade::DAILY_XP
     pub read_along: bool,       // the second pet: the first is reading through a focus round
     pub calm_along: bool,       // the second pet: the first is breathing with you
     pub breathe: Option<(Instant, u32)>, // a breathing session: when it began, how many seconds
@@ -206,7 +209,7 @@ pub(crate) enum MAct {
     Nap,
     FeedPage,
     Feed(usize),
-    Trick,
+    Games, // the games window
     Ball,
     Media(u32),
     PickKey(usize),
@@ -287,6 +290,7 @@ pub(crate) enum FAct {
     Skip,
     Exit,
     Task(u32),
+    Play, // the games, in a break
 }
 
 /// (focus, short break, long break) minutes
@@ -409,6 +413,9 @@ pub(crate) static ST: Mutex<State> = Mutex::new(State {
     watch: Watch::new(),
     nudge: nudge::Nudge::new(),
     focus_calm: true,
+    game_on: true,
+    game_bests: [0; 4],
+    game_xp: (0, 0),
     read_along: false,
     calm_along: false,
     breathe: None,

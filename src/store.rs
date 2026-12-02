@@ -75,6 +75,16 @@ pub(crate) fn load_cfg(s: &mut State) {
             "blockapps" => s.block_apps = v != "0",
             "blockpass" => s.block_pass = v != "0",
             "calmfocus" => s.focus_calm = v != "0",
+            "game" => s.game_on = v != "0",
+            "gamebests" => {
+                for (b, n) in s.game_bests.iter_mut().zip(v.split(',')) {
+                    *b = n.parse().unwrap_or(0);
+                }
+            }
+            "gamexp" => {
+                let mut it = v.split(':').map(|n| n.parse().unwrap_or(0));
+                s.game_xp = (it.next().unwrap_or(0), it.next().unwrap_or(0));
+            }
             "breathe" => s.breathe_len = v.parse::<usize>().unwrap_or(1).min(BREATHE_MINS.len() - 1),
             "mindful" => {
                 let n: Vec<u32> = v.split(':').filter_map(|x| x.parse().ok()).collect();
@@ -243,6 +253,8 @@ pub(crate) fn save_cfg(s: &State) {
         );
         t.push_str(&format!("factsoff={}\n", topics_off_text(s.fact_off)));
         t.push_str(&format!("trail={}\n", s.trail));
+        let bests: Vec<String> = s.game_bests.iter().map(|b| b.to_string()).collect();
+        t.push_str(&format!("game={}\ngamebests={}\ngamexp={}:{}\n", s.game_on as u8, bests.join(","), s.game_xp.0, s.game_xp.1));
         t.push_str(&format!(
             "hush={}\nhushed={}\nblock={}\nblocksites={}\nblockown={}\nblockapps={}\nblockpass={}\n",
             s.hush_on as u8, s.hushed as u8, s.block_on as u8, s.block_sites, s.block_own.join("|"), s.block_apps as u8, s.block_pass as u8

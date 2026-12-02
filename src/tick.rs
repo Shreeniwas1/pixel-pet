@@ -412,6 +412,7 @@ pub(crate) unsafe fn on_tick(hwnd: HWND) {
                 body::gain(&mut s, wardrobe::XP_FOCUS);
                 say(&mut s, ev);
                 if let Some(t) = summary {
+                    let t = if s.game_on && s.focus { format!("{t} Break time: PLAY on the timer for a quick game.") } else { t };
                     say_text(&mut s, &t, 30);
                 }
                 if s.stats.record((now / 1440) as u32, mins) {

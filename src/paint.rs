@@ -161,6 +161,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         done: u32,
         goal: u32,
         calm: bool, // a running round in the calm style: only a small time bubble
+        game: bool,
         breath: Option<(f32, u64, u64)>, // a breathing session: seconds in, seconds left, length
     }
     let fs = {
@@ -188,6 +189,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             done: s.stats.today((local_now().0 / 1440) as u32).0,
             goal: s.stats.goal,
             calm: presence::calm_round(&s),
+            game: s.game_on,
             breath: s.breathe.map(|(began, secs)| {
                 let t = began.elapsed().as_secs_f32();
                 (t, (secs as u64).saturating_sub(t as u64), secs as u64)
@@ -522,6 +524,20 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         SetTextColor(dc, theme().hint);
         let mut r = RECT { left: ix, top: y0, right: ix + iw, bottom: y0 + u(16) };
         text_at(dc, &format!("{}/{} TODAY", fs.done, fs.goal), &mut r, DT_SINGLELINE | DT_RIGHT);
+        // in a break, a game: between the name and the count
+        if fs.phase != 0 && fs.game {
+            let (cx, cw) = (ix + u(104), u(8) + 4 * u(7));
+            let r = RECT { left: cx, top: y0 - u(1), right: cx + cw, bottom: y0 + u(15) };
+            fill(dc, r.left, r.top, cw, r.bottom - r.top, accent);
+            SetTextColor(dc, theme().ink);
+            let small = CreateFontW(-u(11), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 3, 49, wide("Consolas").as_ptr());
+            let old = SelectObject(dc, small);
+            let mut tr = r;
+            text_at(dc, "PLAY", &mut tr, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            SelectObject(dc, old);
+            DeleteObject(small);
+            frects.push((r, FAct::Play));
+        }
         let big = CreateFontW(-u(30), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 3, 49, wide("Consolas").as_ptr());
         SelectObject(dc, big);
         SetTextColor(dc, CREAM);
