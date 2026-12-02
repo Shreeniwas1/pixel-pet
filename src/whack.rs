@@ -1,10 +1,14 @@
 //! Whack-a-Bug, one of the games (see arcade): bugs pop out of nine holes; click them before they
 //! hide. Golden bugs are worth three. The rubber duck helps you debug: whack it and it costs two.
+//! Three hearts: a bug that gets away costs one. It goes on, faster and faster, until the last one.
 
 use crate::arcade::{Sfx, GROUND, TITLE, W};
 use crate::prelude::*;
 
-pub(crate) const SECS: f32 = 30.0;
+/// Seconds it takes to get to full speed (it goes on as long as there are hearts).
+pub(crate) const RAMP: f32 = 60.0;
+/// Hearts at the start.
+pub(crate) const LIVES: u8 = 3;
 const READY: f32 = 1.5;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -27,6 +31,7 @@ pub(crate) struct Game {
     pub holes: [Option<Mole>; 9],
     pub score: i32,
     pub hits: u32,
+    pub lives: u8,
     pub over: bool,
     pub cheer: f32, // seconds since the last good whack, for the pet in the corner
     next: f32,
@@ -43,7 +48,7 @@ pub(crate) fn hole_rect(i: usize) -> RECT {
 
 impl Game {
     pub fn new(seed: u32) -> Game {
-        Game { t: -READY, holes: [None; 9], score: 0, hits: 0, over: false, cheer: 9.0, next: 0.2, seed: seed | 1 }
+        Game { t: -READY, holes: [None; 9], score: 0, hits: 0, lives: LIVES, over: false, cheer: 9.0, next: 0.2, seed: seed | 1 }
     }
 
     fn rnd(&mut self) -> f32 {
@@ -104,25 +109,34 @@ impl Game {
         if self.t < 0.0 {
             return ev;
         }
-        if self.t >= SECS {
-            self.over = true;
-            ev.push(Sfx::Over);
-            return ev;
-        }
+        let mut got_away = 0;
         for h in self.holes.iter_mut() {
             if let Some(m) = h {
                 m.age += dt;
                 if let Some(t) = m.hit.as_mut() {
                     *t += dt;
                 }
-                if m.hit.is_some_and(|t| t > 0.3) || (m.hit.is_none() && m.age > m.life) {
+                let gone = m.hit.is_none() && m.age > m.life;
+                if gone && m.kind == Kind::Bug {
+                    got_away += 1; // a golden one or the duck slipping away costs nothing
+                }
+                if m.hit.is_some_and(|t| t > 0.3) || gone {
                     *h = None;
                 }
             }
         }
+        for _ in 0..got_away {
+            self.lives = self.lives.saturating_sub(1);
+            ev.push(Sfx::Bad);
+            if self.lives == 0 {
+                self.over = true;
+                ev.push(Sfx::Over);
+                return ev;
+            }
+        }
         self.next -= dt;
         if self.next <= 0.0 {
-            let p = (self.t / SECS).clamp(0.0, 1.0);
+            let p = (self.t / RAMP).clamp(0.0, 1.0);
             self.next = 0.75 - 0.35 * p + 0.15 * self.rnd();
             let free: Vec<usize> = (0..9).filter(|&i| self.holes[i].is_none()).collect();
             if !free.is_empty() {
@@ -173,6 +187,7 @@ pub(crate) unsafe fn draw(dc: HDC, z: f32, g: &Game, pet: &Pet) {
         fill(dc, x, y + h - k(6), w, k(6), rgb(0x5c, 0xb8, 0x50));
     }
     // the pet watches from the corner, and cheers a good whack
+    crate::arcade::hearts(dc, z, g.lives, LIVES);
     let clip = if g.over || g.cheer < 0.6 { Clip::Cheer } else { Clip::Stand };
     crate::arcade::pet_at(dc, z, pet, clip, if g.cheer < 0.6 { g.cheer } else { g.t.max(0.0) }, -1, (W as f32 - 40.0, GROUND as f32 + 26.0));
 }
@@ -204,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn missed_ones_hide_again_and_it_ends_on_time() {
+    fn bugs_that_get_away_cost_hearts_until_none_are_left() {
         let mut g = Game::new(2);
         let mut overs = 0;
         let mut seen = 0;
@@ -212,9 +227,26 @@ mod tests {
             overs += g.step(0.02).iter().filter(|e| **e == Sfx::Over).count();
             seen = seen.max(g.holes.iter().filter(|h| h.is_some()).count());
         }
-        assert_eq!(overs, 1);
+        assert_eq!((overs, g.lives), (1, 0));
         assert!(seen >= 1 && seen <= 9);
         assert_eq!(g.score, 0, "nothing whacked, nothing won");
+    }
+
+    #[test]
+    fn a_good_player_goes_on_as_long_as_they_like() {
+        let mut g = Game::new(3);
+        g.t = 0.0;
+        for _ in 0..(200.0 / 0.02) as usize {
+            // whack every bug the moment it shows
+            for i in 0..9 {
+                if g.holes[i].is_some_and(|m| m.kind != Kind::Duck && m.hit.is_none()) {
+                    let r = hole_rect(i);
+                    g.click(((r.left + r.right) / 2) as f32, (r.top + 10) as f32);
+                }
+            }
+            g.step(0.02);
+        }
+        assert!(!g.over && g.lives == LIVES && g.score > 100, "score {}", g.score);
     }
 
     #[test]

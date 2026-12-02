@@ -76,9 +76,14 @@ pub(crate) fn load_cfg(s: &mut State) {
             "blockpass" => s.block_pass = v != "0",
             "calmfocus" => s.focus_calm = v != "0",
             "game" => s.game_on = v != "0",
+            "gamescores" => s.game_scores = arcade::scores_from(v),
+            // before there were tables: only the best of each
             "gamebests" => {
-                for (b, n) in s.game_bests.iter_mut().zip(v.split(',')) {
-                    *b = n.parse().unwrap_or(0);
+                for (list, n) in s.game_scores.iter_mut().zip(v.split(',')) {
+                    let n = n.parse().unwrap_or(0);
+                    if n > 0 && list.is_empty() {
+                        list.push((n, 0));
+                    }
                 }
             }
             "gamexp" => {
@@ -253,8 +258,7 @@ pub(crate) fn save_cfg(s: &State) {
         );
         t.push_str(&format!("factsoff={}\n", topics_off_text(s.fact_off)));
         t.push_str(&format!("trail={}\n", s.trail));
-        let bests: Vec<String> = s.game_bests.iter().map(|b| b.to_string()).collect();
-        t.push_str(&format!("game={}\ngamebests={}\ngamexp={}:{}\n", s.game_on as u8, bests.join(","), s.game_xp.0, s.game_xp.1));
+        t.push_str(&format!("game={}\ngamescores={}\ngamexp={}:{}\n", s.game_on as u8, arcade::scores_text(&s.game_scores), s.game_xp.0, s.game_xp.1));
         t.push_str(&format!(
             "hush={}\nhushed={}\nblock={}\nblocksites={}\nblockown={}\nblockapps={}\nblockpass={}\n",
             s.hush_on as u8, s.hushed as u8, s.block_on as u8, s.block_sites, s.block_own.join("|"), s.block_apps as u8, s.block_pass as u8

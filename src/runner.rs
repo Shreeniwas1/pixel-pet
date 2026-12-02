@@ -1,11 +1,12 @@
 //! Runner, one of the games (see arcade): the pet runs and the world comes at it. Jump the rocks
-//! (twice in the air if needed), grab the food floating over them. Three hearts, faster and faster,
-//! forty-five seconds.
+//! (twice in the air if needed), grab the food floating over them. Three hearts; it goes on, faster and
+//! faster, until the last one is gone.
 
 use crate::arcade::{Sfx, GROUND, W};
 use crate::prelude::*;
 
-pub(crate) const SECS: f32 = 45.0;
+/// Seconds it takes to get to full speed (it goes on as long as there are hearts).
+pub(crate) const RAMP: f32 = 90.0;
 const READY: f32 = 1.5;
 /// Where the pet runs.
 pub(crate) const X: f32 = 80.0;
@@ -57,7 +58,7 @@ impl Game {
     }
 
     pub fn speed(&self) -> f32 {
-        170.0 + 170.0 * (self.t / SECS).clamp(0.0, 1.0)
+        170.0 + 230.0 * (self.t / RAMP).clamp(0.0, 1.0)
     }
 
     pub fn score(&self) -> i32 {
@@ -89,11 +90,6 @@ impl Game {
         self.t += dt;
         self.hurt += dt;
         if self.t < 0.0 {
-            return ev;
-        }
-        if self.t >= SECS {
-            self.over = true;
-            ev.push(Sfx::Over);
             return ev;
         }
         // up and down
@@ -190,11 +186,7 @@ pub(crate) unsafe fn draw(dc: HDC, z: f32, g: &Game, pet: &Pet) {
             }
         }
     }
-    // hearts
-    for i in 0..3 {
-        let c = if i < g.lives { TOMATO } else { theme().panel_light };
-        sprite(dc, &HEART, k(10.0 + i as f32 * 20.0), k(40.0), k(2.0).max(1), &|ch| (ch == b'X').then_some(c));
-    }
+    crate::arcade::hearts(dc, z, g.lives, 3);
     // the pet, blinking for a moment after a knock
     if g.hurt > 1.2 || (g.hurt * 10.0) as i32 % 2 == 0 {
         let clip = if g.over && g.lives > 0 { Clip::Cheer } else if g.y > 0.0 { Clip::Walk } else { Clip::Run };
@@ -269,17 +261,17 @@ mod tests {
     }
 
     #[test]
-    fn it_ends_by_itself_and_gets_faster() {
+    fn no_clock_stops_a_good_run_and_it_gets_faster() {
         let mut g = game();
         let s0 = g.speed();
-        let mut overs = 0;
-        // a pet that never gets hit: jump all the time and keep the rocks away
-        while !g.over {
+        // a pet that never gets hit: keep the rocks away, and it runs as long as you like
+        for _ in 0..(300.0 / 0.02) as usize {
             g.things.retain(|o| !matches!(o.thing, Thing::Rocks(_)));
-            overs += g.step(0.02).iter().filter(|e| **e == Sfx::Over).count();
+            assert!(!g.step(0.02).contains(&Sfx::Over));
         }
-        assert_eq!(overs, 1);
+        assert!(!g.over && g.t > 290.0);
         assert!(g.speed() > s0);
-        assert!(g.xp() <= 10);
+        assert!(g.score() > 300, "a long run, a big score: {}", g.score());
+        assert!(g.xp() <= 10, "but no more than ten XP");
     }
 }

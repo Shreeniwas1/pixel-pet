@@ -1,10 +1,13 @@
 //! Memory, one of the games (see arcade): twelve cards face down, six pairs of foods. Turn two; a
-//! pair stays up. All six inside a minute, and the time left is a bonus.
+//! pair stays up. Clear the board and a new one is dealt, with more time on the clock: it goes on
+//! as long as the clock does.
 
 use crate::arcade::{Sfx, TITLE, W};
 use crate::prelude::*;
 
+/// Seconds on the clock at the start, and added for each board cleared.
 pub(crate) const SECS: f32 = 60.0;
+pub(crate) const MORE: f32 = 30.0;
 const READY: f32 = 1.0;
 pub(crate) const COLS: i32 = 4;
 #[cfg_attr(not(test), allow(dead_code))] // the layout fills the rows from the card count
@@ -31,6 +34,10 @@ pub(crate) struct Game {
     pub moves: u32,
     pub over: bool,
     pub bonus: i32,
+    pub boards: u32, // cleared
+    pub clock: f32,  // seconds there are in all, so far
+    foods: [usize; 3],
+    seed: u32,
 }
 
 /// Where card `i` is, in layout units.
@@ -41,9 +48,22 @@ pub(crate) fn card_rect(i: usize) -> RECT {
 }
 
 impl Game {
-    /// Six foods, each twice, shuffled; the pet's own three first, then others.
     pub fn new(foods: [usize; 3], seed: u32) -> Game {
-        let mut seed = seed | 1;
+        let mut g = Game { t: -READY, cards: Vec::new(), open: Vec::new(), wait: 0.0, pairs: 0, moves: 0, over: false, bonus: 0, boards: 0, clock: SECS, foods, seed: seed | 1 };
+        g.deal();
+        g
+    }
+
+    /// Seconds left on the clock.
+    pub fn left(&self) -> f32 {
+        (self.clock - self.t.max(0.0)).max(0.0)
+    }
+
+    /// A new board: six foods, each twice, shuffled; the pet's own three first, then others.
+    fn deal(&mut self) {
+        let foods = self.foods;
+        self.seed = self.seed.wrapping_mul(747_796_405).wrapping_add(2_891_336_453) | 1;
+        let mut seed = self.seed;
         let mut rnd = move || {
             seed ^= seed << 13;
             seed ^= seed >> 17;
@@ -66,7 +86,8 @@ impl Game {
         for i in (1..cards.len()).rev() {
             cards.swap(i, rnd() % (i + 1));
         }
-        Game { t: -READY, cards, open: Vec::new(), wait: 0.0, pairs: 0, moves: 0, over: false, bonus: 0 }
+        self.cards = cards;
+        self.open.clear();
     }
 
     pub fn score(&self) -> i32 {
@@ -98,10 +119,13 @@ impl Game {
                 self.open.clear();
                 self.pairs += 1;
                 ev.push(Sfx::Good);
-                if self.pairs as usize * 2 == self.cards.len() {
-                    self.bonus = (SECS - self.t).max(0.0) as i32;
-                    self.over = true;
-                    ev.push(Sfx::Over);
+                if self.cards.iter().all(|c| c.done) {
+                    // the board is clear: a bonus, more time, and a new board
+                    self.boards += 1;
+                    self.bonus += 20;
+                    self.clock += MORE;
+                    ev.push(Sfx::Great);
+                    self.deal();
                 }
             } else {
                 self.wait = PEEK;
@@ -124,7 +148,7 @@ impl Game {
                 }
             }
         }
-        if self.t >= SECS {
+        if self.t >= self.clock {
             self.over = true;
             ev.push(Sfx::Over);
         }
@@ -206,22 +230,33 @@ mod tests {
     }
 
     #[test]
-    fn finding_all_six_ends_it_with_a_bonus() {
+    fn clearing_a_board_deals_another_with_more_time() {
         let mut g = Game::new([0, 1, 2], 11);
         g.t = 10.0;
-        let mut ended = false;
-        for i in 0..12 {
-            if g.cards[i].done {
-                continue;
+        for board in 1..=3 {
+            let mut cleared = false;
+            for i in 0..12 {
+                if g.cards[i].done {
+                    continue;
+                }
+                let j = (0..12).find(|&j| j != i && g.cards[j].food == g.cards[i].food).unwrap();
+                let (x, y) = centre(i);
+                g.click(x, y);
+                let (x, y) = centre(j);
+                if g.click(x, y).contains(&Sfx::Great) {
+                    cleared = true;
+                    break; // a new board is down
+                }
             }
-            let j = (0..12).find(|&j| j != i && g.cards[j].food == g.cards[i].food).unwrap();
-            let (x, y) = centre(i);
-            g.click(x, y);
-            let (x, y) = centre(j);
-            ended |= g.click(x, y).contains(&Sfx::Over);
+            assert!(cleared && !g.over, "board {board}");
+            assert_eq!(g.boards, board);
+            assert!(g.cards.iter().all(|c| !c.done && !c.up), "a fresh board");
         }
-        assert!(ended && g.over);
-        assert_eq!(g.score(), 60 + 50);
+        assert_eq!(g.clock, SECS + 3.0 * MORE);
+        assert_eq!(g.score(), 18 * 10 + 3 * 20);
         assert_eq!(g.xp(), 10);
+        // and when the clock runs out, it ends
+        let left = g.left();
+        assert!(g.step(left + 0.1).contains(&Sfx::Over) && g.over);
     }
 }

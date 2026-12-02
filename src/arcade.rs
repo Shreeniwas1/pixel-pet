@@ -15,6 +15,53 @@ pub(crate) const GROUND: i32 = H - 34;
 pub(crate) const CELL: f32 = 2.2;
 /// Experience a day from games, all of them together.
 pub(crate) const DAILY_XP: u32 = 30;
+/// High scores kept for each game.
+pub(crate) const KEEP: usize = 5;
+
+/// Put a score into a game's table (best first, at most KEEP). Its place from 0, if it got in.
+pub(crate) fn record(list: &mut Vec<(u32, u32)>, score: i32, day: u32) -> Option<usize> {
+    if score <= 0 {
+        return None;
+    }
+    let score = score as u32;
+    let at = list.iter().position(|(s, _)| score > *s).unwrap_or(list.len());
+    if at >= KEEP {
+        return None;
+    }
+    list.insert(at, (score, day));
+    list.truncate(KEEP);
+    Some(at)
+}
+
+/// The tables as kept in the settings file: "12@20000 8@20001|...", a game each.
+pub(crate) fn scores_text(all: &[Vec<(u32, u32)>; 4]) -> String {
+    all.iter().map(|l| l.iter().map(|(s, d)| format!("{s}@{d}")).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("|")
+}
+
+pub(crate) fn scores_from(text: &str) -> [Vec<(u32, u32)>; 4] {
+    let mut all: [Vec<(u32, u32)>; 4] = Default::default();
+    for (list, part) in all.iter_mut().zip(text.split('|')) {
+        for e in part.split_whitespace() {
+            let mut it = e.split('@');
+            if let (Some(Ok(s)), Some(Ok(d))) = (it.next().map(str::parse), it.next().map(str::parse)) {
+                if s > 0 && list.len() < KEEP {
+                    list.push((s, d));
+                }
+            }
+        }
+        list.sort_by(|a, b| b.0.cmp(&a.0));
+    }
+    all
+}
+
+/// Hearts left, top left of the field.
+pub(crate) unsafe fn hearts(dc: HDC, z: f32, left: u8, most: u8) {
+    let k = |v: i32| (v as f32 * z).round() as i32;
+    for i in 0..most {
+        let c = if i < left { TOMATO } else { theme().panel_light };
+        sprite(dc, &HEART, k(10 + i as i32 * 20), k(TITLE + 8), k(2).max(1), &|ch| (ch == b'X').then_some(c));
+    }
+}
 
 /// The games: name, what it is.
 pub(crate) const GAMES: [(&str, &str); 4] = [
@@ -55,14 +102,6 @@ impl Play {
             Play::Runner(g) => g.t,
             Play::Pairs(g) => g.t,
             Play::Whack(g) => g.t,
-        }
-    }
-    fn secs(&self) -> f32 {
-        match self {
-            Play::Catch(_) => catch::SECS,
-            Play::Runner(_) => crate::runner::SECS,
-            Play::Pairs(_) => crate::pairs::SECS,
-            Play::Whack(_) => crate::whack::SECS,
         }
     }
     fn over(&self) -> bool {
@@ -140,7 +179,8 @@ pub(crate) struct Input {
 
 enum Screen {
     Menu,
-    Playing { play: Play, given: Option<u32>, best: bool },
+    Scores,
+    Playing { play: Play, given: Option<u32>, place: Option<usize> },
 }
 
 static WND: AtomicIsize = AtomicIsize::new(0);
@@ -248,7 +288,7 @@ pub(crate) unsafe fn open(game: Option<usize>) {
         SetTimer(w, 1, 16, None);
     }
     *SCREEN.lock().unwrap() = Some(match game {
-        Some(i) => Screen::Playing { play: start(i), given: None, best: false },
+        Some(i) => Screen::Playing { play: start(i), given: None, place: None },
         None => Screen::Menu,
     });
     *LAST.lock().unwrap() = None;
@@ -281,10 +321,28 @@ fn tile_rect(i: usize) -> RECT {
     rc(x0 + (i as i32 % 2) * (tw + g), TITLE + 14 + (i as i32 / 2) * (th + g), tw, th)
 }
 fn again_box() -> RECT {
-    rc(W / 2 - 110, 196, 104, 30)
+    rc(W / 2 - 110, 214, 104, 30)
 }
 fn menu_box() -> RECT {
-    rc(W / 2 + 6, 196, 104, 30)
+    rc(W / 2 + 6, 214, 104, 30)
+}
+fn scores_box() -> RECT {
+    rc(14, H - 34, 128, 24)
+}
+/// A game's table on the scores screen, two by two.
+fn table_rect(i: usize) -> RECT {
+    let (tw, th, g) = (168, 116, 8);
+    let x0 = (W - 2 * tw - g) / 2;
+    rc(x0 + (i as i32 % 2) * (tw + g), TITLE + 10 + (i as i32 / 2) * (th + g), tw, th)
+}
+
+/// A day as a short date ("2 DEC").
+fn when(day: u32) -> String {
+    if day == 0 {
+        return "-".into();
+    }
+    let label = crate::tokens::day_label(day as i64);
+    label.split_whitespace().skip(1).collect::<Vec<_>>().join(" ")
 }
 
 /// The little picture on each game's tile.
@@ -310,10 +368,11 @@ unsafe fn paint(hwnd: HWND) {
     let mkfont = |px: i32| CreateFontW(-k(px), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 3, 49, wide("Consolas").as_ptr());
     let (f14, f12, f28) = (mkfont(14), mkfont(12), mkfont(28));
     let old_font = SelectObject(dc, f14);
-    let (bests, pet_i, xp_left) = {
+    let (scores, pet_i, xp_left) = {
         let s = ST.lock().unwrap();
-        (s.game_bests, s.pet, left_today(s.game_xp, (local_now().0 / 1440) as u32))
+        (s.game_scores.clone(), s.pet, left_today(s.game_xp, (local_now().0 / 1440) as u32))
     };
+    let best = |i: usize| scores[i].first().map_or(0, |e| e.0);
     let pet = &PETS[pet_i];
     let hover = HOVER.load(Relaxed);
 
@@ -321,11 +380,12 @@ unsafe fn paint(hwnd: HWND) {
     fill(dc, k(3), k(3), w - k(6), h - k(6), theme().ink);
     fill(dc, k(3), k(3), w - k(6), k(TITLE) - k(3), theme().accent);
     let screen_ = SCREEN.lock().unwrap();
-    let playing = matches!(screen_.as_ref(), Some(Screen::Playing { .. }));
+    let playing = matches!(screen_.as_ref(), Some(Screen::Playing { .. } | Screen::Scores));
     // title bar: the name, the close button, and a way back to the menu
     SetTextColor(dc, theme().ink);
     let name = match screen_.as_ref() {
         Some(Screen::Playing { play, .. }) => GAMES[play.index()].0,
+        Some(Screen::Scores) => "HIGH SCORES",
         _ => "GAMES",
     };
     let mut tr = rc(k(12), 0, k(160), k(TITLE));
@@ -359,19 +419,54 @@ unsafe fn paint(hwnd: HWND) {
                 text_at(dc, about, &mut ar, DT_WORDBREAK);
                 SetTextColor(dc, GREEN);
                 let mut br = rc(r.left + k(52), r.bottom - k(22), tw - k(58), k(16));
-                text_at(dc, &format!("BEST {}", bests[i]), &mut br, DT_SINGLELINE | DT_VCENTER);
+                text_at(dc, &format!("BEST {}", best(i)), &mut br, DT_SINGLELINE | DT_VCENTER);
             }
+            // the high scores, and how much XP games may still give today
+            let b = scores_box();
+            let r = rc(k(b.left), k(b.top), k(b.right - b.left), k(b.bottom - b.top));
+            fill(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, if hover == 10 { CREAM } else { theme().panel_edge });
+            fill(dc, r.left + k(2), r.top + k(2), r.right - r.left - k(4), r.bottom - r.top - k(4), theme().panel);
             SelectObject(dc, f12);
+            SetTextColor(dc, rgb(0xff, 0xe0, 0x66));
+            let mut rr = r;
+            text_at(dc, "HIGH SCORES", &mut rr, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
             SetTextColor(dc, if xp_left == 0 { ALERT_ORANGE } else { theme().hint });
-            let mut fr = rc(0, k(H - 26), w, k(18));
-            let foot = if xp_left == 0 { "GAME XP FOR TODAY IS USED UP. PLAY FOR FUN!".to_string() } else { format!("GAMES CAN GIVE {xp_left} MORE XP TODAY") };
-            text_at(dc, &foot, &mut fr, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            let mut fr = rc(k(b.right + 8), k(b.top), w - k(b.right + 18), k(24));
+            let foot = if xp_left == 0 { "TODAY'S GAME XP IS USED UP. PLAY FOR FUN!".to_string() } else { format!("GAMES CAN GIVE {xp_left} MORE XP TODAY") };
+            text_at(dc, &foot, &mut fr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         }
-        Some(Screen::Playing { play, given, best }) => {
+        Some(Screen::Scores) => {
+            // each game's table: a box each, two by two
+            for (i, (name, _)) in GAMES.iter().enumerate() {
+                let r = table_rect(i);
+                let r = rc(k(r.left), k(r.top), k(r.right - r.left), k(r.bottom - r.top));
+                let (tw, th) = (r.right - r.left, r.bottom - r.top);
+                fill(dc, r.left, r.top, tw, th, theme().panel_edge);
+                fill(dc, r.left + k(3), r.top + k(3), tw - k(6), th - k(6), theme().panel);
+                SelectObject(dc, f12);
+                SetTextColor(dc, CREAM);
+                let mut nr = rc(r.left + k(10), r.top + k(6), tw - k(20), k(16));
+                text_at(dc, name, &mut nr, DT_SINGLELINE | DT_VCENTER);
+                if scores[i].is_empty() {
+                    SetTextColor(dc, theme().dim);
+                    let mut er = rc(r.left + k(10), r.top + k(30), tw - k(20), k(16));
+                    text_at(dc, "NO SCORES YET", &mut er, DT_SINGLELINE | DT_VCENTER);
+                }
+                for (n, (sc, day)) in scores[i].iter().enumerate() {
+                    let y = r.top + k(26 + n as i32 * 16);
+                    SetTextColor(dc, if n == 0 { rgb(0xff, 0xe0, 0x66) } else { theme().hint });
+                    let mut lr = rc(r.left + k(10), y, tw - k(20), k(16));
+                    text_at(dc, &format!("{}. {sc}", n + 1), &mut lr, DT_SINGLELINE | DT_VCENTER);
+                    SetTextColor(dc, theme().dim);
+                    let mut dr = rc(r.left + k(10), y, tw - k(20), k(16));
+                    text_at(dc, &when(*day), &mut dr, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+                }
+            }
+        }
+        Some(Screen::Playing { play, given, place }) => {
             SetTextColor(dc, theme().ink);
-            let left = (play.secs() - play.t().max(0.0)).max(0.0).ceil() as i32;
             let mut sr = rc(k(110), 0, k(W - 180), k(TITLE));
-            text_at(dc, &format!("SCORE {}   TIME {left}", play.score()), &mut sr, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+            text_at(dc, &format!("SCORE {}   BEST {}", play.score(), best(play.index()).max(play.score().max(0) as u32)), &mut sr, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
             // the field
             let sky = rig::mix(theme().ink, UP_BLUE, 0.18);
             fill(dc, k(3), k(TITLE), w - k(6), k(GROUND - TITLE), sky);
@@ -385,7 +480,15 @@ unsafe fn paint(hwnd: HWND) {
             match play {
                 Play::Catch(g) => catch::draw(dc, z, g, pet),
                 Play::Runner(g) => crate::runner::draw(dc, z, g, pet),
-                Play::Pairs(g) => crate::pairs::draw(dc, z, g),
+                Play::Pairs(g) => {
+                    crate::pairs::draw(dc, z, g);
+                    // the clock, top left: it gets more for every board cleared
+                    SelectObject(dc, f14);
+                    let left = g.left().ceil() as i32;
+                    SetTextColor(dc, if left <= 10 { TOMATO } else { CREAM });
+                    let mut r = rc(k(10), k(TITLE + 2), k(80), k(14));
+                    text_at(dc, &format!("TIME {left}"), &mut r, DT_SINGLELINE | DT_VCENTER);
+                }
                 Play::Whack(g) => crate::whack::draw(dc, z, g, pet),
             }
             if play.t() < 0.0 {
@@ -395,28 +498,45 @@ unsafe fn paint(hwnd: HWND) {
                 text_at(dc, if play.t() < -0.5 { "READY?" } else { "GO!" }, &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
                 SelectObject(dc, f12);
                 SetTextColor(dc, theme().hint);
-                let how = ["MOVE THE MOUSE OR USE THE ARROW KEYS", "SPACE, UP OR CLICK TO JUMP (TWICE IN THE AIR)", "CLICK TWO CARDS TO TURN THEM", "CLICK THE BUGS. LEAVE THE DUCK ALONE"][play.index()];
+                let how = ["CATCH THE FOOD: A MISS COSTS A HEART", "SPACE, UP OR CLICK TO JUMP (TWICE IN THE AIR)", "CLEAR A BOARD FOR MORE TIME", "SQUASH BUGS. LEAVE THE DUCK ALONE"][play.index()];
                 let mut r = rc(0, k(140), w, k(20));
                 text_at(dc, how, &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
             } else if play.over() {
-                let (bx, by, bw2, bh2) = (k(W / 2 - 130), k(70), k(260), k(170));
+                let (bx, by, bw2, bh2) = (k(W / 2 - 130), k(TITLE + 10), k(260), k(H - TITLE - 22));
                 fill(dc, bx, by, bw2, bh2, theme().accent);
                 fill(dc, bx + k(3), by + k(3), bw2 - k(6), bh2 - k(6), theme().ink);
                 SelectObject(dc, f28);
                 SetTextColor(dc, CREAM);
-                let ended_early = matches!(play, Play::Runner(g) if g.lives == 0);
-                let won = matches!(play, Play::Pairs(g) if g.pairs == 6);
-                let mut r = rc(bx, by + k(10), bw2, k(36));
-                text_at(dc, if ended_early { "OUCH!" } else if won { "ALL PAIRS!" } else { "TIME!" }, &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+                let mut r = rc(bx, by + k(6), bw2, k(34));
+                let head = match place {
+                    Some(0) => "NEW BEST!",
+                    Some(_) => "HIGH SCORE!",
+                    None if matches!(play, Play::Pairs(_)) => "TIME!",
+                    None => "GAME OVER",
+                };
+                text_at(dc, head, &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
                 SelectObject(dc, f14);
                 SetTextColor(dc, GREEN);
-                let mut r = rc(bx, by + k(50), bw2, k(20));
+                let mut r = rc(bx, by + k(40), bw2, k(18));
                 text_at(dc, &format!("SCORE {}", play.score()), &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-                SetTextColor(dc, if *best { rgb(0xff, 0xe0, 0x66) } else { theme().hint });
-                let mut r = rc(bx, by + k(72), bw2, k(20));
-                text_at(dc, &if *best { "NEW BEST!".to_string() } else { format!("BEST {}", bests[play.index()]) }, &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+                // the table, this score marked
+                SelectObject(dc, f12);
+                let list = &scores[play.index()];
+                for n in 0..KEEP {
+                    let y = by + k(62 + n as i32 * 15);
+                    let mine = *place == Some(n);
+                    if mine {
+                        fill(dc, bx + k(40), y, bw2 - k(80), k(15), rig::mix(theme().ink, rgb(0xff, 0xe0, 0x66), 0.25));
+                    }
+                    SetTextColor(dc, if mine { rgb(0xff, 0xe0, 0x66) } else if n < list.len() { CREAM } else { theme().dim });
+                    let (sc, day) = list.get(n).map_or(("-".to_string(), String::new()), |(s, d)| (s.to_string(), when(*d)));
+                    let mut lr = rc(bx + k(48), y, bw2 - k(96), k(15));
+                    text_at(dc, &format!("{}. {sc}", n + 1), &mut lr, DT_SINGLELINE | DT_VCENTER);
+                    let mut dr = rc(bx + k(48), y, bw2 - k(96), k(15));
+                    text_at(dc, &day, &mut dr, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+                }
                 SetTextColor(dc, theme().hint);
-                let mut r = rc(bx, by + k(94), bw2, k(20));
+                let mut r = rc(bx, by + k(62 + KEEP as i32 * 15 + 2), bw2, k(16));
                 let xp_text = match given {
                     Some(0) if play.xp() > 0 => "NO MORE GAME XP TODAY".to_string(),
                     Some(n) => format!("+{n} XP"),
@@ -475,25 +595,22 @@ unsafe fn frame(hwnd: HWND) {
         }
     }
     if let Some((i, score, xp)) = ended {
-        let (given, best) = {
+        let (given, place) = {
             let mut s = ST.lock().unwrap();
             let day = (local_now().0 / 1440) as u32;
-            let best = score > 0 && score as u32 > s.game_bests[i];
-            if best {
-                s.game_bests[i] = score as u32;
-            }
+            let place = record(&mut s.game_scores[i], score, day);
             let give = xp.min(left_today(s.game_xp, day));
             s.game_xp = (day, if s.game_xp.0 == day { s.game_xp.1 } else { 0 } + give);
             if give > 0 {
                 body::gain(&mut s, give);
             }
             save_cfg(&s);
-            (give, best)
+            (give, place)
         };
-        sound::play(if best { Sound::Level } else { Sound::Done });
-        if let Some(Screen::Playing { given: g, best: b, .. }) = SCREEN.lock().unwrap().as_mut() {
+        sound::play(if place.is_some() { Sound::Level } else { Sound::Done });
+        if let Some(Screen::Playing { given: g, place: p, .. }) = SCREEN.lock().unwrap().as_mut() {
             *g = Some(given);
-            *b = best;
+            *p = place;
         }
     }
     InvalidateRect(hwnd, null(), 0);
@@ -508,8 +625,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_ERASEBKGND => 1,
         WM_TIMER => {
-            let menu = matches!(SCREEN.lock().unwrap().as_ref(), Some(Screen::Menu));
-            if menu {
+            let still = matches!(SCREEN.lock().unwrap().as_ref(), Some(Screen::Menu | Screen::Scores));
+            if still {
                 InvalidateRect(hwnd, null(), 0);
             } else {
                 frame(hwnd);
@@ -529,6 +646,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             let (x, y) = (mx as f32 / z, my as f32 / z);
             INPUT.lock().unwrap().mouse_moved = Some(x);
             let over = (0..GAMES.len()).find(|&i| contains(&tile_rect(i), x as i32, y as i32)).map_or(-1, |i| i as isize);
+            let over = if contains(&scores_box(), x as i32, y as i32) { 10 } else { over };
             HOVER.store(over, Relaxed);
             0
         }
@@ -542,11 +660,18 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             let mut sc = SCREEN.lock().unwrap();
             match sc.as_mut() {
+                Some(Screen::Scores) => {
+                    if contains(&back_box(), xi, yi) {
+                        *sc = Some(Screen::Menu);
+                    }
+                }
                 Some(Screen::Menu) | None => {
-                    if let Some(i) = (0..GAMES.len()).find(|&i| contains(&tile_rect(i), xi, yi)) {
+                    if contains(&scores_box(), xi, yi) {
+                        *sc = Some(Screen::Scores);
+                    } else if let Some(i) = (0..GAMES.len()).find(|&i| contains(&tile_rect(i), xi, yi)) {
                         drop(sc);
                         let play = start(i);
-                        *SCREEN.lock().unwrap() = Some(Screen::Playing { play, given: None, best: false });
+                        *SCREEN.lock().unwrap() = Some(Screen::Playing { play, given: None, place: None });
                         *LAST.lock().unwrap() = None;
                     }
                 }
@@ -557,7 +682,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         let i = play.index();
                         drop(sc);
                         let play = start(i);
-                        *SCREEN.lock().unwrap() = Some(Screen::Playing { play, given: None, best: false });
+                        *SCREEN.lock().unwrap() = Some(Screen::Playing { play, given: None, place: None });
                         *LAST.lock().unwrap() = None;
                     } else if y > TITLE as f32 {
                         INPUT.lock().unwrap().click = Some((x, y));
@@ -604,12 +729,42 @@ mod tests {
     }
 
     #[test]
+    fn the_table_keeps_the_five_best_best_first() {
+        let mut l = Vec::new();
+        assert_eq!(record(&mut l, 0, 1), None, "nothing for nothing");
+        assert_eq!(record(&mut l, 10, 1), Some(0));
+        assert_eq!(record(&mut l, 30, 2), Some(0));
+        assert_eq!(record(&mut l, 20, 3), Some(1));
+        for s in [5, 4, 3] {
+            record(&mut l, s, 4);
+        }
+        assert_eq!(l.iter().map(|e| e.0).collect::<Vec<_>>(), vec![30, 20, 10, 5, 4]);
+        assert_eq!(record(&mut l, 2, 5), None, "too low for the table");
+        assert_eq!(record(&mut l, 25, 5), Some(1));
+        assert_eq!(l.len(), KEEP);
+        let mut all: [Vec<(u32, u32)>; 4] = Default::default();
+        all[0] = l.clone();
+        all[3] = vec![(7, 20_000)];
+        assert_eq!(scores_from(&scores_text(&all)), all, "it survives the settings file");
+        assert_eq!(scores_from("junk|1@2 x@y 3@4|"), [vec![], vec![(3, 4), (1, 2)], vec![], vec![]]);
+    }
+
+    #[test]
     fn the_menu_tiles_and_buttons_fit_the_window() {
         for i in 0..GAMES.len() {
             let r = tile_rect(i);
             assert!(r.left >= 4 && r.right <= W - 4 && r.top >= TITLE && r.bottom <= H - 28, "tile {i}");
         }
-        for b in [again_box(), menu_box(), close_box(), back_box()] {
+        for i in 0..GAMES.len() {
+            let a = table_rect(i);
+            assert!(a.left >= 4 && a.right <= W - 4 && a.top >= TITLE && a.bottom <= H - 4, "table {i}");
+            assert!(26 + KEEP as i32 * 16 <= a.bottom - a.top, "five lines fit");
+            for j in i + 1..GAMES.len() {
+                let b = table_rect(j);
+                assert!(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, "tables {i} and {j}");
+            }
+        }
+        for b in [again_box(), menu_box(), close_box(), back_box(), scores_box()] {
             assert!(b.left >= 0 && b.right <= W && b.bottom <= H);
         }
         assert!(back_box().right <= close_box().left);

@@ -42,7 +42,7 @@ pub(crate) struct State {
     pub nudge: nudge::Nudge,
     pub focus_calm: bool,       // focus rounds: the pet reads and a small bubble keeps time
     pub game_on: bool,          // a game is offered in breaks, on the focus card (arcade)
-    pub game_bests: [u32; 4],   // the best score at each game (arcade::GAMES)
+    pub game_scores: [Vec<(u32, u32)>; 4], // each game's best (score, day), best first, at most arcade::KEEP
     pub game_xp: (u32, u32),    // (day, experience games gave that day), for arcade::DAILY_XP
     pub read_along: bool,       // the second pet: the first is reading through a focus round
     pub calm_along: bool,       // the second pet: the first is breathing with you
@@ -414,7 +414,7 @@ pub(crate) static ST: Mutex<State> = Mutex::new(State {
     nudge: nudge::Nudge::new(),
     focus_calm: true,
     game_on: true,
-    game_bests: [0; 4],
+    game_scores: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
     game_xp: (0, 0),
     read_along: false,
     calm_along: false,

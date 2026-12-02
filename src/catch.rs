@@ -1,12 +1,15 @@
 //! Catch, one of the games (see arcade): The pet's own food falls from the sky, the pet runs
 //! under it (it follows the mouse, or the arrow keys), golden stars are worth three and rocks cost
-//! two.
+//! two. Three hearts: food that lands on the ground costs one. It goes on, faster and faster, until
+//! the last heart is gone.
 
 use crate::prelude::*;
 use crate::arcade::{GROUND, TITLE, W};
 
-/// Seconds a game lasts.
-pub(crate) const SECS: f32 = 30.0;
+/// Seconds it takes to get to full speed (it goes on as long as there are hearts).
+pub(crate) const RAMP: f32 = 90.0;
+/// Hearts at the start.
+pub(crate) const LIVES: u8 = 3;
 /// Seconds of "ready" before it starts.
 const READY: f32 = 1.5;
 /// How big a dot of a falling thing is.
@@ -41,6 +44,7 @@ pub(crate) struct Game {
     pub drops: Vec<Drop>,
     pub score: i32,
     pub caught: u32,
+    pub lives: u8,
     pub next: f32, // seconds to the next drop
     pub over: bool,
     pub facing: i32,
@@ -54,7 +58,7 @@ pub(crate) struct Game {
 
 impl Game {
     pub fn new(size: (f32, f32), foods: [usize; 3], seed: u32) -> Game {
-        Game { t: -READY, x: W as f32 / 2.0, target: W as f32 / 2.0, drops: Vec::new(), score: 0, caught: 0, next: 0.3, over: false, facing: 1, moving: 0.0, ate: 9.0, hurt: 9.0, size, foods, seed: seed | 1 }
+        Game { t: -READY, x: W as f32 / 2.0, target: W as f32 / 2.0, drops: Vec::new(), score: 0, caught: 0, lives: LIVES, next: 0.3, over: false, facing: 1, moving: 0.0, ate: 9.0, hurt: 9.0, size, foods, seed: seed | 1 }
     }
 
     fn rnd(&mut self) -> f32 {
@@ -66,7 +70,7 @@ impl Game {
 
     /// How far into the game, 0..1 (it speeds up).
     fn pace(&self) -> f32 {
-        (self.t / SECS).clamp(0.0, 1.0)
+        (self.t / RAMP).clamp(0.0, 1.0)
     }
 
     /// Move the game on by `dt` seconds.
@@ -90,11 +94,6 @@ impl Game {
         }
         self.moving = (go.abs() / most.max(1e-6)).min(1.0);
         if self.t < 0.0 {
-            return ev;
-        }
-        if self.t >= SECS {
-            self.over = true;
-            ev.push(Ev::Over);
             return ev;
         }
         // something new falls now and then, more often as it goes on
@@ -135,8 +134,15 @@ impl Game {
                 }
                 ev.push(Ev::Caught(d.kind));
             } else if d.y > ground + 2.0 {
-                if d.kind != Kind::Rock {
+                // food on the ground costs a heart (a star or a rock does not)
+                if matches!(d.kind, Kind::Food(_)) && !self.over {
+                    self.lives = self.lives.saturating_sub(1);
+                    self.hurt = 0.0;
                     ev.push(Ev::Missed);
+                    if self.lives == 0 {
+                        self.over = true;
+                        ev.push(Ev::Over);
+                    }
                 }
             } else {
                 kept.push(d);
@@ -189,6 +195,7 @@ pub(crate) unsafe fn draw(dc: HDC, z: f32, g: &Game, pet: &Pet) {
     } else {
         (Clip::Stand, g.t.max(0.0))
     };
+    arcade::hearts(dc, z, g.lives, LIVES);
     arcade::pet_at(dc, z, pet, clip, t.max(0.0), g.facing, (g.x, GROUND as f32));
 }
 
@@ -201,17 +208,29 @@ mod tests {
     }
 
     #[test]
-    fn it_gets_ready_then_runs_for_its_time_and_ends_once() {
+    fn it_goes_on_until_three_foods_are_missed_and_ends_once() {
         let mut g = game();
+        g.target = -999.0; // catch nothing
         let mut overs = 0;
+        let mut missed = 0;
         let mut t = 0.0;
-        while t < READY + SECS + 2.0 {
-            overs += g.step(0.02).iter().filter(|e| **e == Ev::Over).count();
+        while t < 600.0 && !g.over {
+            let ev = g.step(0.02);
+            overs += ev.iter().filter(|e| **e == Ev::Over).count();
+            missed += ev.iter().filter(|e| **e == Ev::Missed).count();
             t += 0.02;
         }
-        assert_eq!(overs, 1);
+        assert_eq!((overs, missed, g.lives), (1, 3, 0));
         assert!(g.over);
         assert!(g.step(0.02).is_empty(), "nothing happens after the end");
+        // and a good player is not stopped by a clock
+        let mut g = game();
+        g.t = 0.0;
+        for _ in 0..(200.0 / 0.02) as usize {
+            g.drops.retain(|d| !matches!(d.kind, Kind::Food(_)));
+            g.step(0.02);
+        }
+        assert!(!g.over && g.t > 190.0);
     }
 
     #[test]
@@ -245,8 +264,15 @@ mod tests {
         for _ in 0..300 {
             got.extend(g.step(0.02));
         }
+        assert!(got.is_empty(), "a missed star costs nothing: {got:?}");
+        assert_eq!((g.score, g.lives), (0, LIVES));
+        g.drops.push(Drop { kind: Kind::Food(1), x: 20.0, y: TITLE as f32, vy: 150.0 });
+        let mut got = Vec::new();
+        for _ in 0..300 {
+            got.extend(g.step(0.02));
+        }
         assert_eq!(got, vec![Ev::Missed]);
-        assert_eq!(g.score, 0);
+        assert_eq!(g.lives, LIVES - 1);
     }
 
     #[test]
@@ -280,11 +306,12 @@ mod tests {
         let mut g = game();
         g.t = 0.0;
         g.target = -999.0; // catch nothing, just count
-        while g.t < SECS - 0.1 {
+        g.lives = u8::MAX;
+        while g.t < RAMP - 0.1 {
             let before = g.drops.len();
             g.step(0.02);
             if g.drops.len() > before {
-                if g.t < 10.0 { early += 1 } else if g.t > 20.0 { late += 1 }
+                if g.t < 20.0 { early += 1 } else if g.t > RAMP - 20.0 { late += 1 }
             }
         }
         assert!(late > early, "{early} early, {late} late");
