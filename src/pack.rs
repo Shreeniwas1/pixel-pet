@@ -1163,6 +1163,7 @@ pub(crate) fn answer() -> Option<(Want, Answer)> {
 pub(crate) enum Want {
     Pack,
     Calendar,
+    Photo,
 }
 
 impl Want {
@@ -1170,6 +1171,7 @@ impl Want {
         match self {
             Want::Pack => "Import a character pack",
             Want::Calendar => "Add a calendar file",
+            Want::Photo => "A photo to make a character from",
         }
     }
 
@@ -1177,6 +1179,7 @@ impl Want {
         match self {
             Want::Pack => ("Pixel Pet packs", "*.petpack"),
             Want::Calendar => ("Calendars", "*.ics"),
+            Want::Photo => ("Pictures", "*.png;*.jpg;*.jpeg;*.bmp;*.gif"),
         }
     }
 }
@@ -1225,7 +1228,8 @@ fn ask(want: Want) -> Answer {
 
 #[cfg(not(windows))]
 fn ask(want: Want) -> Answer {
-    let (title, ending) = (want.title(), want.kind().1);
+    let (title, ending) = (want.title(), want.kind().1.replace(';', " "));
+    let ending = ending.as_str();
     let script = format!("POSIX path of (choose file with prompt \"{title}\")");
     let (named, only) = (format!("--title={title}"), format!("--file-filter={ending}"));
     let mac: [(&str, &[&str]); 1] = [("osascript", &["-e", &script])];

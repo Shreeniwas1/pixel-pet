@@ -45,6 +45,7 @@ mod paint;
 mod pairs;
 mod perch;
 mod petwnd;
+mod photo;
 mod place;
 #[cfg(not(windows))]
 mod port;

@@ -589,6 +589,7 @@ const PREVIEW: i32 = 77;
 const SPEED: i32 = 78;
 const MOVE_CLEAR: i32 = 79;
 const EXPORT: i32 = 80;
+const PHOTO: i32 = 81;
 const POSE_B: i32 = 300; // a pose to add
 const SLOT: i32 = 400; // a pose in the move
 const SWATCH: i32 = 200;
@@ -627,6 +628,7 @@ fn button_rect(b: i32) -> RECT {
         SPEED => rc(kk(CX), kk(CY + 13 * CELL + 8), kk(150), kk(24)),
         MOVE_CLEAR => rc(kk(CX + 156), kk(CY + 13 * CELL + 8), kk(70), kk(24)),
         EXPORT => rc(kk(W - 86), kk(336), kk(72), kk(22)),
+        PHOTO => rc(kk(W - 164), kk(336), kk(72), kk(22)),
         MIRROR => rc(kk(CX + 198), kk(38), kk(90), kk(22)),
         PEN..=CLEAR => rc(kk(CX + (b - PEN) * 48), kk(CY + 13 * CELL + 8), kk(46), kk(24)),
         FROM_L => rc(kk(RX + 108), kk(362), kk(24), kk(22)),
@@ -641,7 +643,7 @@ fn button_rect(b: i32) -> RECT {
     }
 }
 
-const BUTTONS: [i32; 21] = [HEAD_TAB, BODY_TAB, MOVE_TAB, MIRROR, PEN, FILL, RUB, UNDO, OUTLINE, CLEAR, SPEED, MOVE_CLEAR, FROM_L, FROM_R, MINE_L, MINE_R, NEW, DELETE, KEEP, EXPORT, PREVIEW];
+const BUTTONS: [i32; 22] = [HEAD_TAB, BODY_TAB, MOVE_TAB, MIRROR, PEN, FILL, RUB, UNDO, OUTLINE, CLEAR, SPEED, MOVE_CLEAR, FROM_L, FROM_R, MINE_L, MINE_R, NEW, DELETE, KEEP, EXPORT, PHOTO, PREVIEW];
 
 /// Is this button there on the tab that is open?
 fn shown(b: i32, moving: bool) -> bool {
@@ -807,6 +809,7 @@ unsafe fn press(h: i32, right: bool) {
         }
         NEW => return open_draft(Draft::new()),
         EXPORT => return export(),
+        PHOTO => return pack::choose(hw(&WND), pack::Want::Photo),
         KEEP => {
             let name = get_text(hw(&EDIT)).trim().to_string();
             let kept = {
@@ -994,6 +997,39 @@ pub(crate) fn export_text(d: &Draft) -> Result<(String, String), &'static str> {
     Ok((format!("{}.petpack", file.trim()), text))
 }
 
+/// A photo, made into the head of the character being made.
+unsafe fn from_photo(answer: pack::Answer) {
+    let made = match answer {
+        pack::Answer::File(p) => crate::photo::from_file(&p, PALETTE),
+        pack::Answer::CannotAsk => Err("I need zenity or kdialog to ask for a picture.".into()),
+        pack::Answer::Nothing => return,
+    };
+    let mut k = DESK.lock().unwrap();
+    let Some(k) = k.as_mut() else { return };
+    match made {
+        Ok((head, body)) => {
+            k.remember();
+            let (w, h) = HEAD;
+            let mut g = blank(HEAD);
+            for (y, row) in head.iter().enumerate().take(h) {
+                for (x, c) in row.iter().enumerate().take(w) {
+                    g[y][x] = *c;
+                }
+            }
+            k.d.head = g;
+            for (y, row) in ["..KKKKKKKK..", ".KccccccccK.", ".KccccccccK.", ".KccccccccK.", "..KKKKKKKK.."].iter().enumerate() {
+                k.d.body[y] = row.bytes().map(|c| if c == b'c' { body } else { c }).collect();
+            }
+            k.d.arms = [body, b'S'];
+            k.d.legs = [b'T', b'B'];
+            k.on_body = false;
+            k.moving = false;
+            (k.note, k.good) = ("YOUR PHOTO! TOUCH IT UP, NAME IT, THEN KEEP IT.".into(), true);
+        }
+        Err(e) => (k.note, k.good) = (e.to_uppercase(), false),
+    }
+}
+
 /// Save the character that is being made as a pack in Downloads, and show it there.
 unsafe fn export() {
     let name = get_text(hw(&EDIT)).trim().to_string();
@@ -1129,6 +1165,7 @@ unsafe fn draw(hwnd: HWND) {
             (SPEED, speed.as_str(), theme().panel_light),
             (MOVE_CLEAR, "CLEAR", BTN_RED),
             (EXPORT, "EXPORT", UP_BLUE),
+            (PHOTO, "PHOTO", UP_BLUE),
             (PEN, "PEN", on(k.tool == Tool::Pen)),
             (FILL, "FILL", on(k.tool == Tool::Fill)),
             (RUB, "RUB", on(k.tool == Tool::Rub)),
@@ -1272,7 +1309,8 @@ unsafe fn draw(hwnd: HWND) {
         text_at(dc, "START FROM", &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         let mut r = rc(kk(RX + 134), kk(390), kk(W - RX - 174), kk(22));
         text_at(dc, &format!("MY {mine}"), &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-        let mut r = rc(kk(RX + 108), kk(338), kk(W - RX - 200), kk(20));
+        // what the preview shows, along its top edge (PHOTO and EXPORT are beside it)
+        let mut r = rc(kk(RX + 6), kk(346), kk(96), kk(16));
         text_at(dc, ["STANDING", "WALKING", "TRICK 1", "TRICK 2", "TRICK 3", "ITS MOVE"][k.clip.min(5)], &mut r, DT_SINGLELINE | DT_VCENTER);
         SetTextColor(dc, if k.good { theme().hint } else { TOMATO });
         let mut r = rc(kk(CX), kk(H - 26), kk(W - 28), kk(20));
@@ -1287,6 +1325,13 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     let moving = || DESK.lock().unwrap().as_ref().is_some_and(|k| k.moving);
     match msg {
         WM_PAINT => draw(hwnd),
+        // the photo that was chosen: it becomes the head (and the body takes its colour)
+        pack::WM_PACK => {
+            if let Some((pack::Want::Photo, answer)) = pack::answer() {
+                from_photo(answer);
+                InvalidateRect(hwnd, null(), 0);
+            }
+        }
         WM_DPICHANGED => {
             resize_for_dpi(hwnd, lp);
             fit_edit(hw(&EDIT), name_rect(), 14);
