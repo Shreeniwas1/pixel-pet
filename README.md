@@ -25,12 +25,12 @@ Free and open source. One small program, no installer, no account, no telemetry.
 
 </div>
 
-## New in 1.0.5
+## New in 1.0.6
 
 - **A welcome tour.** On first run a short guided tour shows you around, page by page, and has you try the main
   things for real (open the hub, add a task, start focus). Replay it any time from Settings.
-- **Games.** Catch, Runner, Memory and Whack-a-Bug, from the hub or the PLAY button in a break. They give a little
-  XP too, up to 30 a day.
+- **Games.** Catch, Runner, Memory and Whack-a-Bug, from the hub or the PLAY button in a break. No clock: each goes
+  on, faster and faster, until your last heart is gone, and keeps your top five scores. Up to 30 XP a day.
 - **A character from a photo.** In the character maker, PHOTO turns a picture of your pet (or you) into a pixel
   character you can touch up, give moves and keep.
 - **Levels all the way to 100.** Something new comes at least every six levels: ten new hats (pirate, chef, grad
@@ -40,6 +40,12 @@ Free and open source. One small program, no installer, no account, no telemetry.
 - **A history page in Stats.** A heatmap of thirteen weeks of focus, this week against last week, your records, and
   when your day starts and ends. The mouse counts as well as the keyboard, and so does a film playing.
 - **AI tokens in Stats without the bubble.** The Stats window always shows them; the option only switches the bubble.
+- **Pets that move like themselves.** The UFO and the ghost hover: thrown or dropped they stay level and settle
+  down gently instead of tumbling. The astronaut floats in low gravity, turning slowly like on a spacewalk. The
+  penguin waddles, the bunny and the frog hop, and Mochi squishes and springs as it goes.
+
+## New in 1.0.5
+
 - **Throws come down smoothly.** The pet no longer jumps partway down after you throw it.
 - **Food is never lost in mid-air.** Food given while the pet is flying is served once it lands, and food beside
   the pet stays where it was when you throw the pet.
